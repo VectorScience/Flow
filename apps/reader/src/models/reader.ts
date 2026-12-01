@@ -93,6 +93,8 @@ export class BookTab extends BaseTab {
   results?: IMatch[]
   activeResultID?: string
   rendered = false
+  loadPdfOutline?: () => Promise<void>
+  pdfOutline?: INavItem[]
   pdfPageCount = 0
   pdfJump?: { target: string }
   pdfSearch?: (keyword: string) => Promise<IMatch[]>
@@ -136,7 +138,10 @@ export class BookTab extends BaseTab {
   }
   prev() {
     if (this.book.format === 'pdf') {
-      this.setPdfPage((this.location?.start.displayed.page ?? 1) - 1)
+      this.display(
+        pdfTarget((this.location?.start.displayed.page ?? 1) - 1),
+        false,
+      )
       return
     }
     this.rendition?.prev()
@@ -147,7 +152,10 @@ export class BookTab extends BaseTab {
   }
   next() {
     if (this.book.format === 'pdf') {
-      this.setPdfPage((this.location?.start.displayed.page ?? 1) + 1)
+      this.display(
+        pdfTarget((this.location?.start.displayed.page ?? 1) + 1),
+        false,
+      )
       return
     }
     this.rendition?.next()
@@ -334,7 +342,7 @@ export class BookTab extends BaseTab {
   }
 
   toggle(id: string) {
-    const item = find(this.nav?.toc, id) as INavItem
+    const item = find(this.pdfOutline ?? this.nav?.toc, id) as INavItem
     if (item) item.expanded = !item.expanded
   }
 

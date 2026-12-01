@@ -1,8 +1,10 @@
 import { StateLayer } from '@literal-ui/core'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { VscCollapseAll, VscExpandAll } from 'react-icons/vsc'
 
 import {
+  useAction,
+  useSetAction,
   useLibrary,
   useList,
   useMobile,
@@ -57,7 +59,25 @@ const LibraryPane: React.FC = () => {
 const TocPane: React.FC = () => {
   const t = useTranslation()
   const { focusedBookTab } = useReaderSnapshot()
-  const toc = focusedBookTab?.nav?.toc as INavItem[] | undefined
+  const [action] = useAction()
+  const loadOutline = focusedBookTab?.loadPdfOutline
+  useEffect(() => {
+    if (action === 'toc') void loadOutline?.()
+  }, [action, loadOutline])
+  const pdfOutline = focusedBookTab?.pdfOutline
+  const pages = focusedBookTab?.pdfPageCount ?? 0
+  const toc = useMemo(() => {
+    if (pdfOutline?.length === 0)
+      return Array.from(
+        { length: pages },
+        (_, i): INavItem => ({
+          id: 'page-' + i,
+          href: 'pdf:' + (i + 1),
+          label: t('pdf.page_label').replace('{n}', String(i + 1)),
+        }),
+      )
+    return (pdfOutline ?? focusedBookTab?.nav?.toc) as INavItem[] | undefined
+  }, [pdfOutline, pages, focusedBookTab?.nav?.toc, t])
   const rows = useMemo(() => toc?.flatMap((i) => flatTree(i)), [toc])
   const expanded = toc?.some((r) => r.expanded)
   const currentNavItem = focusedBookTab?.currentNavItem
@@ -68,21 +88,30 @@ const TocPane: React.FC = () => {
     <Pane
       headline={t('toc.title')}
       ref={outerRef}
-      actions={[
-        {
-          id: expanded ? 'collapse-all' : 'expand-all',
-          title: t(expanded ? 'action.collapse_all' : 'action.expand_all'),
-          Icon: expanded ? VscCollapseAll : VscExpandAll,
-          handle() {
-            reader.focusedBookTab?.nav?.toc?.forEach((r) =>
-              dfs(r as INavItem, (i) => (i.expanded = !expanded)),
-            )
-          },
-        },
-      ]}
+      actions={
+        pdfOutline?.length === 0
+          ? []
+          : [
+              {
+                id: expanded ? 'collapse-all' : 'expand-all',
+                title: t(
+                  expanded ? 'action.collapse_all' : 'action.expand_all',
+                ),
+                Icon: expanded ? VscCollapseAll : VscExpandAll,
+                handle() {
+                  ;(
+                    reader.focusedBookTab?.pdfOutline ??
+                    reader.focusedBookTab?.nav?.toc
+                  )?.forEach((r) =>
+                    dfs(r as INavItem, (i) => (i.expanded = !expanded)),
+                  )
+                },
+              },
+            ]
+      }
     >
       {rows && (
-        <div ref={innerRef}>
+        <div ref={innerRef} data-pdf-scroll={pages ? true : undefined}>
           {items.map(({ index }) => (
             <TocRow
               key={index}
@@ -107,6 +136,8 @@ const TocRow: React.FC<TocRowProps> = ({
   item,
   onActivate,
 }) => {
+  const mobile = useMobile()
+  const setAction = useSetAction()
   if (!item) return null
   const { label, subitems, depth, expanded, id, href } = item
   const tab = reader.focusedBookTab
@@ -119,6 +150,13 @@ const TocRow: React.FC<TocRowProps> = ({
       expanded={expanded}
       subitems={subitems}
       onClick={() => {
+        if (tab?.book.format === 'pdf') {
+          if (href) {
+            tab.display(href)
+            if (mobile) setAction(undefined)
+          } else tab.toggle(item.id)
+          return
+        }
         const [, id] = href.split('#')
         const section = tab?.sections?.find((s) => compareHref(s.href, href))
 

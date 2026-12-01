@@ -25,6 +25,7 @@ import {
 } from '../hooks'
 import { getCloudBookFile, removeBooks, setFileSync } from '../library'
 import { reader, useReaderSnapshot } from '../models'
+import { preparePdfReader } from '../pdf'
 import { lock } from '../styles'
 import { pack } from '../sync'
 import { copy } from '../utils'
@@ -103,6 +104,10 @@ const Library: React.FC = () => {
   const [selectedBookIds, { add, has, toggle, reset }] = useSet<string>()
 
   const { groups } = useReaderSnapshot()
+  const hasPdf = !groups.length && books?.some((book) => book.format === 'pdf')
+  useEffect(() => {
+    if (hasPdf) preparePdfReader()
+  }, [hasPdf])
   const messages = useCloudMessages()
   const { account, status } = useCloud()
   const [error, setError] = useState('')
@@ -380,6 +385,7 @@ const Book: React.FC<BookProps> = ({
           if (select) {
             toggle(book.id)
           } else {
+            if (book.format === 'pdf') preparePdfReader()
             if (mobile) await router.push('/_')
             reader.addTab(book)
           }

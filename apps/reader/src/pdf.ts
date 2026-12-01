@@ -1,4 +1,4 @@
-import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFWorker } from 'pdfjs-dist'
 
 declare const __webpack_public_path__: string
 
@@ -49,19 +49,101 @@ export function loadPdfJs(): Promise<typeof import('pdfjs-dist')> {
   return import(/* webpackIgnore: true */ url)
 }
 
-export async function openPdf(data: ArrayBuffer) {
+async function configuredPdfJs() {
   const pdfjs = await loadPdfJs()
   const assets = pdfAssets()
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     `${pdfBuild}/pdf.worker.min.mjs`,
     assets,
   ).href
-  return pdfjs.getDocument({
-    data,
+  return pdfjs
+}
+
+let standby: Promise<PDFWorker | undefined> | undefined
+
+export function preparePdfReader() {
+  if (standby) return
+  const pending = configuredPdfJs()
+    .then(async (pdfjs) => {
+      const worker = new pdfjs.PDFWorker()
+      try {
+        await worker.promise
+        return worker
+      } catch {
+        worker.destroy()
+      }
+    })
+    .catch(() => undefined)
+  standby = pending
+  window.setTimeout(() => {
+    if (standby === pending) {
+      standby = undefined
+      void pending.then((worker) => worker?.destroy())
+    }
+  }, 30_000)
+}
+
+export async function openPdf(data: ArrayBuffer | Blob) {
+  const pdfjs = await configuredPdfJs()
+  const assets = pdfAssets()
+  const options = {
     cMapUrl: new URL('cmaps/', assets).href,
     standardFontDataUrl: new URL('standard_fonts/', assets).href,
     isEvalSupported: false,
+  }
+  const chunkSize = 256 * 1024
+  let fail: (reason: unknown) => void = () => {}
+  const failed = new Promise<never>((_, reject) => {
+    fail = reject
   })
+  async function source() {
+    if (!(data instanceof Blob) || data.size <= chunkSize) {
+      return { data: data instanceof Blob ? await data.arrayBuffer() : data }
+    }
+    const range = new pdfjs.PDFDataRangeTransport(
+      data.size,
+      new Uint8Array(await data.slice(0, chunkSize).arrayBuffer()),
+      true,
+    )
+    let active = true
+    range.abort = () => {
+      active = false
+    }
+    range.requestDataRange = (begin, end) => {
+      data
+        .slice(begin, end)
+        .arrayBuffer()
+        .then((bytes) => {
+          if (active) range.onDataRange(begin, new Uint8Array(bytes))
+        })
+        .catch((error) => {
+          if (active) fail(error)
+        })
+    }
+    return {
+      range,
+      rangeChunkSize: chunkSize,
+      disableAutoFetch: true,
+      disableStream: true,
+    }
+  }
+  const input = await source()
+  const pending = data instanceof Blob ? standby : undefined
+  if (pending) standby = undefined
+  const worker = await pending
+  const task = pdfjs.getDocument({
+    ...options,
+    worker,
+    ...input,
+  })
+  let disposal: Promise<void> | undefined
+  const destroy = () =>
+    (disposal ??= task.destroy().finally(() => worker?.destroy()))
+  failed.catch(destroy).catch(() => {})
+  return {
+    promise: Promise.race([task.promise, failed]),
+    destroy,
+  }
 }
 
 export async function describePdf(data: ArrayBuffer) {

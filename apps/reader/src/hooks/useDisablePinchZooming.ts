@@ -6,6 +6,12 @@ export function useDisablePinchZooming(win?: Window) {
     const _win = win ?? window
     // Block pinch-zooming on iOS outside of the content area
     const handleTouchMove = (event: TouchEvent) => {
+      if (
+        event.touches.length === 1 &&
+        event.target instanceof Element &&
+        event.target.closest('[data-pdf-scroll]')
+      )
+        return
       event.preventDefault()
     }
 

@@ -1,12 +1,20 @@
-import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { CSSProperties, useEffect, useRef, useState } from 'react'
+import type { PDFPageProxy, TextLayer } from 'pdfjs-dist'
+import {
+  CSSProperties,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useSnapshot } from 'valtio'
 
 import { AnnotationColor, colorMap } from '../annotation'
 import { useCloudMessages } from '../cloudMessages'
 import { MissingBookFileError } from '../file'
-import { useTranslation } from '../hooks'
-import type { BookTab, IMatch } from '../models'
+import { useSetAction, useTranslation } from '../hooks'
+import type { BookTab } from '../models'
 import {
   loadPdfJs,
   openPdf,
@@ -15,6 +23,7 @@ import {
   PdfRect,
   pdfTarget,
 } from '../pdf'
+import { PdfReadingEngine, PdfLayout } from '../pdfReadingEngine'
 
 import { Button } from './Button'
 
@@ -24,8 +33,10 @@ interface PdfPaneProps {
 
 export function PdfPane({ tab }: PdfPaneProps) {
   const t = useTranslation()
+  const setAction = useSetAction()
   const messages = useCloudMessages()
-  const [pdf, setPdf] = useState<PDFDocumentProxy>()
+  const [engine, setEngine] = useState<PdfReadingEngine>()
+  const [fitPage, setFitPage] = useState(false)
   const [attempt, retry] = useState(0)
   const [error, setError] = useState<
     'missingOriginal' | 'wrongOriginal' | 'fileError'
@@ -39,10 +50,11 @@ export function PdfPane({ tab }: PdfPaneProps) {
     let closed = false
     let dispose: (() => void) | undefined
     setError(undefined)
-    setPdf(undefined)
+    let reader: PdfReadingEngine | undefined
+    setEngine(undefined)
     async function open() {
       const file = await tab.getFile()
-      const task = await openPdf(await file.arrayBuffer())
+      const task = await openPdf(file)
       dispose = () => void task.destroy().catch(console.error)
       if (closed) return dispose()
       const doc = await task.promise
@@ -50,8 +62,20 @@ export function PdfPane({ tab }: PdfPaneProps) {
       tab.pdfPageCount = doc.numPages
       const saved = pdfPage(tab.book.cfi) ?? 1
       tab.setPdfPage(Math.min(saved, doc.numPages), false)
-      tab.pdfSearch = (keyword) => searchPdf(doc, keyword)
-      setPdf(doc)
+      const opened = new PdfReadingEngine(doc)
+      reader = opened
+      tab.pdfSearch = (keyword) => opened.search(keyword)
+      setEngine(opened)
+      let loading: Promise<void> | undefined
+      tab.loadPdfOutline = () => {
+        loading ??= opened
+          .outline()
+          .catch(() => [])
+          .then((items) => {
+            if (!closed) tab.pdfOutline = items
+          })
+        return loading
+      }
     }
     open().catch((cause) => {
       if (!closed) {
@@ -64,8 +88,11 @@ export function PdfPane({ tab }: PdfPaneProps) {
     })
     return () => {
       closed = true
+      tab.loadPdfOutline = undefined
+      tab.pdfOutline = undefined
       tab.pdfSearch = undefined
       tab.pdfPageCount = 0
+      reader?.close()
       dispose?.()
     }
   }, [attempt, tab])
@@ -100,7 +127,7 @@ export function PdfPane({ tab }: PdfPaneProps) {
     )
   }
 
-  if (!pdf)
+  if (!engine)
     return (
       <p className="p-4" role="status">
         {messages.opening}
@@ -108,8 +135,11 @@ export function PdfPane({ tab }: PdfPaneProps) {
     )
 
   return (
-    <section className="flex h-full min-h-0 flex-col">
+    <section className="absolute inset-0 flex min-h-0 flex-col overflow-hidden">
       <div className="flex flex-wrap items-center justify-center gap-2 px-2 py-1">
+        <Button compact onClick={() => setAction('toc')}>
+          {t('toc.title')}
+        </Button>
         <Button
           compact
           aria-label={t('pdf.previous')}
@@ -124,7 +154,7 @@ export function PdfPane({ tab }: PdfPaneProps) {
             const input = event.currentTarget.elements.namedItem(
               'page',
             ) as HTMLInputElement
-            tab.setPdfPage(input.valueAsNumber)
+            tab.display(pdfTarget(input.valueAsNumber), false)
             input.value = String(tab.location?.start.displayed.page ?? page)
           }}
         >
@@ -134,20 +164,20 @@ export function PdfPane({ tab }: PdfPaneProps) {
             name="page"
             aria-label={t('pdf.page')}
             min={1}
-            max={pdf.numPages}
+            max={engine.document.numPages}
             defaultValue={page}
             className="border-outline/40 w-16 rounded border bg-transparent px-1 text-center"
             onBlur={(event) => {
               event.target.value = String(page)
             }}
           />{' '}
-          / {pdf.numPages}
+          / {engine.document.numPages}
         </form>
         <Button
           compact
           aria-label={t('pdf.next')}
           onClick={() => tab.next()}
-          disabled={page >= pdf.numPages}
+          disabled={page >= engine.document.numPages}
         >
           ›
         </Button>
@@ -159,7 +189,7 @@ export function PdfPane({ tab }: PdfPaneProps) {
         >
           −
         </Button>
-        <Button compact title={t('pdf.fit_width')} onClick={() => setZoom(1)}>
+        <Button compact title={t('pdf.reset_zoom')} onClick={() => setZoom(1)}>
           {Math.round(zoom * 100)}%
         </Button>
         <Button
@@ -170,6 +200,18 @@ export function PdfPane({ tab }: PdfPaneProps) {
         >
           +
         </Button>
+        <select
+          aria-label={t('pdf.page_fit')}
+          className="rounded bg-transparent px-1 py-1 text-sm"
+          value={fitPage ? 'page' : 'width'}
+          onChange={(event) => {
+            setZoom(1)
+            setFitPage(event.target.value === 'page')
+          }}
+        >
+          <option value="width">{t('pdf.fit_width')}</option>
+          <option value="page">{t('pdf.fit_page')}</option>
+        </select>
         {locationToReturn && (
           <Button
             compact
@@ -182,7 +224,13 @@ export function PdfPane({ tab }: PdfPaneProps) {
           </Button>
         )}
       </div>
-      <PdfPageView key={page} pdf={pdf} page={page} zoom={zoom} tab={tab} />
+      <PdfScrollView
+        engine={engine}
+        fitPage={fitPage}
+        page={page}
+        zoom={zoom}
+        tab={tab}
+      />
     </section>
   )
 }
@@ -192,25 +240,190 @@ interface Passage {
   text: string
 }
 
-function PdfPageView({
-  pdf,
-  page,
-  zoom,
-  tab,
-}: PdfPaneProps & {
-  pdf: PDFDocumentProxy
+interface ScrollProps extends PdfPaneProps {
+  engine: PdfReadingEngine
+  fitPage: boolean
   page: number
   zoom: number
+}
+
+function pageAt(offsets: number[], y: number) {
+  let low = 0
+  let high = offsets.length - 2
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (offsets[mid]! <= y) low = mid
+    else high = mid - 1
+  }
+  return low + 1
+}
+
+function PdfScrollView({ tab, engine, page, fitPage, zoom }: ScrollProps) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const [bounds, setBounds] = useState({ width: 0, height: 0 })
+  const [top, setTop] = useState(0)
+  const [ratios, setRatios] = useState<Record<number, number>>({})
+  const [started, setStarted] = useState(false)
+  const { pdfJump } = useSnapshot(tab)
+  const initial = useRef(page)
+  const layout = useMemo(
+    () => ({ ...bounds, fitPage, zoom, density: window.devicePixelRatio || 1 }),
+    [bounds, fitPage, zoom],
+  )
+  const offsets = useMemo(() => {
+    const starts = [0]
+    for (let p = 1; p <= engine.document.numPages; p++) {
+      const ratio = ratios[p] ?? ratios[initial.current] ?? 1.414
+      const height = Math.max(1, bounds.width - 20) * ratio
+      starts.push(
+        starts[p - 1]! +
+          20 +
+          zoom *
+            (fitPage
+              ? Math.min(Math.max(1, bounds.height - 20), height)
+              : height),
+      )
+    }
+    return starts
+  }, [ratios, bounds, zoom, fitPage, engine])
+  const previous = useRef<number[]>()
+  const reportSize = useCallback((number: number, ratio: number) => {
+    setRatios((old) =>
+      old[number] === ratio ? old : { ...old, [number]: ratio },
+    )
+  }, [])
+  const painted = useCallback(() => setStarted(true), [])
+  useLayoutEffect(() => {
+    const el = scroller.current!
+    const measure = () =>
+      setBounds((old) =>
+        old.width === el.clientWidth && old.height === el.clientHeight
+          ? old
+          : { width: el.clientWidth, height: el.clientHeight },
+      )
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const old = previous.current
+  const target = pdfPage(pdfJump?.target)
+  let visibleTop = top
+  if (target || !old) visibleTop = offsets[(target ?? initial.current) - 1]!
+  else if (old !== offsets) {
+    const anchor = pageAt(old, top)
+    const fraction =
+      (top - old[anchor - 1]!) / (old[anchor]! - old[anchor - 1]!)
+    visibleTop =
+      offsets[anchor - 1]! +
+      fraction * (offsets[anchor]! - offsets[anchor - 1]!)
+  }
+  useLayoutEffect(() => {
+    if (!bounds.width) return
+    const el = scroller.current!
+    if (target || previous.current !== offsets) {
+      el.scrollTop = visibleTop
+      setTop(el.scrollTop)
+    }
+    previous.current = offsets
+  }, [offsets, bounds.width, target, visibleTop])
+  const total = offsets[offsets.length - 1]!
+  const first = started
+    ? pageAt(offsets, Math.max(0, visibleTop - bounds.height * 0.45))
+    : initial.current
+  const last = started
+    ? pageAt(offsets, visibleTop + bounds.height * 1.45)
+    : first
+  return (
+    <div
+      ref={scroller}
+      data-pdf-scroll
+      className="bg-outline/10 relative min-h-0 flex-1 overflow-auto [overflow-anchor:none] [scrollbar-gutter:stable]"
+      onScroll={(event) => {
+        const el = event.currentTarget
+        setTop(el.scrollTop)
+        const p =
+          el.scrollTop + el.clientHeight >= total - 1
+            ? engine.document.numPages
+            : pageAt(offsets, el.scrollTop + Math.min(30, el.clientHeight / 4))
+        if (started && !tab.pdfJump && p !== tab.location?.start.displayed.page)
+          tab.setPdfPage(p)
+      }}
+    >
+      <div
+        style={{
+          height: total,
+          minWidth: fitPage
+            ? '100%'
+            : Math.max(1, bounds.width - 20) * zoom + 20,
+        }}
+        className="relative"
+      >
+        {bounds.width > 0 &&
+          Array.from({ length: last - first + 1 }, (_, index) => {
+            const p = first + index
+            return (
+              <div
+                key={p}
+                data-pdf-page={p}
+                className="absolute inset-x-0"
+                style={{
+                  top: offsets[p - 1],
+                  height: offsets[p]! - offsets[p - 1]!,
+                }}
+              >
+                <PdfPageView
+                  tab={tab}
+                  engine={engine}
+                  layout={layout}
+                  page={p}
+                  reportSize={reportSize}
+                  priority={p === page}
+                  painted={painted}
+                  scroller={scroller}
+                />
+              </div>
+            )
+          })}
+      </div>
+    </div>
+  )
+}
+
+function PdfPageView({
+  engine,
+  layout,
+  page,
+  tab,
+  scroller,
+  reportSize,
+  painted,
+  priority,
+}: PdfPaneProps & {
+  engine: PdfReadingEngine
+  layout: PdfLayout
+  page: number
+  scroller: React.RefObject<HTMLDivElement>
+  reportSize: (page: number, ratio: number) => void
+  priority: boolean
+  painted: () => void
 }) {
   const t = useTranslation()
   const { fileError, opening } = useCloudMessages()
   const { book, pdfJump } = useSnapshot(tab)
-  const scroller = useRef<HTMLDivElement>(null)
+  const renderedPage = useRef<PDFPageProxy>()
+  useEffect(
+    () => () => {
+      renderedPage.current?.cleanup()
+    },
+    [],
+  )
+  const priorityRef = useRef(priority)
+  priorityRef.current = priority
   const paper = useRef<HTMLDivElement>(null)
-  const canvas = useRef<HTMLCanvasElement>(null)
+  const canvas = useRef<HTMLDivElement>(null)
   const textLayer = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0, scale: 1 })
-  const [width, setWidth] = useState(0)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState(false)
   const [selection, setSelection] = useState<Passage>()
@@ -222,69 +435,54 @@ function PdfPageView({
   )
 
   useEffect(() => {
-    const element = scroller.current!
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth) setWidth(element.clientWidth)
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => {
-    if (!width) return
-    const layer = textLayer.current!
     const surface = canvas.current!
+    const layer = textLayer.current!
     let cancelled = false
-    let cancelRender: (() => void) | undefined
-    setReady(false)
+    let text: TextLayer | undefined
+    const controller = new AbortController()
     setError(false)
     setSelection(undefined)
     async function draw() {
-      const [source, { TextLayer }] = await Promise.all([
-        pdf.getPage(page),
-        loadPdfJs(),
-      ])
-      if (cancelled) return
-      const base = source.getViewport({ scale: 1 })
-      const scale = (Math.max(1, width - 20) * zoom) / base.width
-      const viewport = source.getViewport({ scale })
-      setSize({ width: viewport.width, height: viewport.height, scale })
-      layer.style.setProperty('--scale-factor', String(scale))
-      layer.replaceChildren()
-
-      const density = Math.min(
-        window.devicePixelRatio || 1,
-        2,
-        4096 / Math.max(viewport.width, viewport.height),
-      )
-      surface.width = Math.ceil(viewport.width * density)
-      surface.height = Math.ceil(viewport.height * density)
-      const canvasContext = surface.getContext('2d')!
-      const drawing = source.render({
-        canvasContext,
+      const {
+        canvas: image,
         viewport,
-        transform: [density, 0, 0, density, 0, 0],
+        source,
+      } = await engine.show(page, layout, controller.signal)
+      if (cancelled) return
+      renderedPage.current = source
+      surface.replaceChildren(image)
+      layer.replaceChildren()
+      layer.style.setProperty('--scale-factor', String(viewport.scale))
+      setSize({
+        width: viewport.width,
+        height: viewport.height,
+        scale: viewport.scale,
       })
-      const text = new TextLayer({
+      setReady(true)
+      reportSize(page, viewport.height / viewport.width)
+      painted()
+      const { TextLayer } = await loadPdfJs()
+      if (cancelled) return
+      text = new TextLayer({
         textContentSource: source.streamTextContent(),
         container: layer,
         viewport,
       })
-      cancelRender = () => {
-        drawing.cancel()
-        text.cancel()
-      }
-      await Promise.all([drawing.promise, text.render()])
-      if (!cancelled) setReady(true)
+      await text.render()
     }
-    draw().catch(() => {
-      if (!cancelled) setError(true)
-    })
+    const start = () =>
+      draw().catch(() => {
+        if (!cancelled) setError(true)
+      })
+    const timer = priorityRef.current ? undefined : window.setTimeout(start, 90)
+    if (timer === undefined) void start()
     return () => {
       cancelled = true
-      cancelRender?.()
+      window.clearTimeout(timer)
+      controller.abort()
+      text?.cancel()
     }
-  }, [page, pdf, width, zoom])
+  }, [page, engine, layout, reportSize, painted])
 
   useEffect(() => {
     function readSelection() {
@@ -325,10 +523,24 @@ function PdfPageView({
     const [left = 0, top = 0] = pdfRects(pdfJump.target)[0] ?? []
     scroller.current!.scrollTo({
       left: Math.max(0, left * size.width - 20),
-      top: Math.max(0, top * size.height - 20),
+      top:
+        scroller.current!.scrollTop +
+        paper.current!.getBoundingClientRect().top -
+        scroller.current!.getBoundingClientRect().top -
+        10 +
+        Math.max(0, top * size.height - 20),
     })
     tab.pdfJump = undefined
-  }, [page, pdfJump, ready, size.height, size.width, tab])
+  }, [page, pdfJump, ready, size.height, size.width, tab, scroller])
+
+  const ratio = size.height / size.width || 1
+  const width =
+    layout.zoom *
+    Math.min(
+      Math.max(1, layout.width - 20),
+      layout.fitPage ? Math.max(1, layout.height - 20) / ratio : Infinity,
+    )
+  const previewScale = size.width ? width / size.width : 1
 
   function edit(passage: Passage) {
     const saved = book.annotations.find((item) => item.cfi === passage.target)
@@ -356,7 +568,7 @@ function PdfPageView({
     <div className="relative flex min-h-0 flex-1 flex-col">
       {editor ? (
         <form
-          className="flex flex-wrap items-center gap-2 p-2"
+          className="bg-surface absolute inset-x-0 top-0 z-10 flex flex-wrap items-center gap-2 p-2 shadow"
           onSubmit={(event) => {
             event.preventDefault()
             tab.putAnnotation(
@@ -426,30 +638,23 @@ function PdfPageView({
           </div>
         )
       )}
-      <div
-        className="bg-outline/10 min-h-0 flex-1 overflow-auto"
-        ref={scroller}
-      >
-        {!ready && (
-          <p className="px-3 py-1" role={error ? 'alert' : 'status'}>
+      <div>
+        {(!ready || error) && (
+          <p className="absolute px-3 py-1" role={error ? 'alert' : 'status'}>
             {error ? fileError : opening}
           </p>
         )}
-        <div className="box-content w-fit min-w-[calc(100%-20px)] p-[10px]">
+        <div className="mx-auto w-fit p-[10px]">
           <div
             ref={paper}
             className="relative mx-auto bg-white shadow"
             style={{
-              width: size.width,
-              height: size.height,
+              width,
+              height: width * ratio,
               visibility: ready ? undefined : 'hidden',
             }}
           >
-            <canvas
-              ref={canvas}
-              className="block h-full w-full"
-              aria-hidden="true"
-            />
+            <div ref={canvas} className="h-full w-full" />
             {annotations.map((item) =>
               pdfRects(item.cfi).map((rect, index) => {
                 const style = {
@@ -478,6 +683,11 @@ function PdfPageView({
             )}
             <div
               ref={textLayer}
+              style={{
+                transform: `scale(${previewScale})`,
+                width: size.width,
+                height: size.height,
+              }}
               className="pdf-text-layer"
               onClick={editHighlight}
             />
@@ -499,39 +709,4 @@ function rectStyle([left, top, width, height]: PdfRect): CSSProperties {
     width: `${width * 100}%`,
     height: `${height * 100}%`,
   }
-}
-
-async function searchPdf(pdf: PDFDocumentProxy, keyword: string) {
-  const term = keyword.trim().toLowerCase()
-  const results: IMatch[] = []
-  if (!term) return results
-  for (let page = 1; page <= pdf.numPages; page++) {
-    const text = await pdf
-      .getPage(page)
-      .then((source) => source.getTextContent())
-    const content = text.items
-      .map((item) => ('str' in item ? item.str + (item.hasEOL ? ' ' : '') : ''))
-      .join('')
-    const lower = content.toLowerCase()
-    const matches: IMatch[] = []
-    for (
-      let at = lower.indexOf(term);
-      at !== -1;
-      at = lower.indexOf(term, at + term.length)
-    ) {
-      matches.push({
-        id: `${page}:${at}`,
-        cfi: pdfTarget(page),
-        excerpt: content.slice(Math.max(0, at - 28), at + term.length + 28),
-      })
-    }
-    if (matches.length)
-      results.push({
-        id: pdfTarget(page),
-        excerpt: String(page),
-        subitems: matches,
-        expanded: true,
-      })
-  }
-  return results
 }
