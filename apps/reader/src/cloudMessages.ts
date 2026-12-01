@@ -1,8 +1,18 @@
 import { useReaderLocale } from './hooks/useReaderLocale'
 
 const en = {
-  unavailable: 'Cloud sync is unavailable on this site.',
+  unavailable: 'Cloud sync is unavailable in this version of Flow.',
   email: 'Email address',
+  password: 'Password',
+  passwordSignIn: 'Sign in',
+  usePassword: 'Use a password',
+  passwordHelp:
+    'Need a password? Sign in with an email link in Flow on the web, then set a password in Settings → Sync.',
+  passwordError:
+    'Could not sign in. Check your email address and password, then try again.',
+  appPassword: 'New password for signing in to the app',
+  savePassword: 'Save password',
+  passwordSaved: 'Password saved. You can now use it to sign in to the app.',
   signIn: 'Email me a sign-in link',
   sent: 'Check your email for the sign-in link.',
   signOut: 'Sign out',
@@ -31,8 +41,17 @@ const en = {
 }
 
 const zh: typeof en = {
-  unavailable: '此站点尚未配置云同步。',
+  unavailable: '当前版本的 Flow 尚未配置云同步。',
   email: '邮箱',
+  password: '密码',
+  passwordSignIn: '登录',
+  usePassword: '使用密码登录',
+  passwordHelp:
+    '需要设置或重设密码？先用邮件链接登录 Flow 网页版，再到「设置 → 同步」保存新密码。',
+  passwordError: '登录失败。请核对邮箱和密码后重试。',
+  appPassword: '用于登录 App 的新密码',
+  savePassword: '保存密码',
+  passwordSaved: '密码已保存。现在可以用它登录 App。',
   signIn: '发送登录链接',
   sent: '请打开邮件里的链接登录。',
   signOut: '退出登录',
@@ -61,8 +80,18 @@ const zh: typeof en = {
 }
 
 const ja: typeof en = {
-  unavailable: 'このサイトではクラウド同期が設定されていません。',
+  unavailable: 'このバージョンの Flow ではクラウド同期が設定されていません。',
   email: 'メールアドレス',
+  password: 'パスワード',
+  passwordSignIn: 'ログイン',
+  usePassword: 'パスワードでログイン',
+  passwordHelp:
+    'パスワードが必要ですか？ブラウザー版の Flow にメールのリンクでログインし、「設定 → 同期」で設定してください。',
+  passwordError:
+    'ログインできませんでした。メールアドレスとパスワードを確認してください。',
+  appPassword: 'アプリにログインするための新しいパスワード',
+  savePassword: 'パスワードを保存',
+  passwordSaved: 'パスワードを保存しました。アプリへのログインに使用できます。',
   signIn: 'ログインリンクを送信',
   sent: 'メールに届いたリンクを開いてログインしてください。',
   signOut: 'ログアウト',
@@ -93,8 +122,19 @@ const ja: typeof en = {
 
 const de: typeof en = {
   unavailable:
-    'Die Cloud-Synchronisierung ist für diese Website nicht eingerichtet.',
+    'Die Cloud-Synchronisierung ist in dieser Version von Flow nicht eingerichtet.',
   email: 'E-Mail-Adresse',
+  password: 'Passwort',
+  passwordSignIn: 'Anmelden',
+  usePassword: 'Mit Passwort anmelden',
+  passwordHelp:
+    'Du brauchst ein Passwort? Melde dich im Browser per E-Mail-Link bei Flow an. Lege dann unter „Einstellungen → Synchronisierung“ ein Passwort fest.',
+  passwordError:
+    'Die Anmeldung ist fehlgeschlagen. Prüfe deine E-Mail-Adresse und dein Passwort.',
+  appPassword: 'Neues Passwort für die Anmeldung in der App',
+  savePassword: 'Passwort speichern',
+  passwordSaved:
+    'Passwort gespeichert. Du kannst dich jetzt damit in der App anmelden.',
   signIn: 'Anmeldelink senden',
   sent: 'Öffne den Anmeldelink in deiner E-Mail.',
   signOut: 'Abmelden',

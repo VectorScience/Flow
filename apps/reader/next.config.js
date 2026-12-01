@@ -78,8 +78,6 @@ const config = {
     PDFJS_VERSION: pdfVersion,
     FLOW_NATIVE: String(isNative),
     ...(isNative && {
-      NEXT_PUBLIC_SUPABASE_URL: '',
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '',
       NEXT_PUBLIC_SENTRY_DSN: '',
       NEXT_PUBLIC_GTM_ID: '',
     }),

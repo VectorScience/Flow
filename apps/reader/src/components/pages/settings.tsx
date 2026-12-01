@@ -84,7 +84,8 @@ const Synchronization: React.FC = () => {
   const { account, status, retry } = useCloud()
   const messages = useCloudMessages()
   const t = useTranslation('settings.synchronization')
-  const [email, setEmail] = useState('')
+  const isNative = process.env.FLOW_NATIVE === 'true'
+  const [passwordLogin, setPasswordLogin] = useState(isNative)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -145,15 +146,69 @@ const Synchronization: React.FC = () => {
           >
             {messages.copyLocal}
           </Button>
+          {!isNative && account.email && (
+            <form
+              className="space-y-2"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const form = event.currentTarget
+                const password = String(new FormData(form).get('password'))
+                run(async () => {
+                  const { error } = await cloud!.auth.updateUser({ password })
+                  if (error) throw error
+                  form.reset()
+                  setNotice(messages.passwordSaved)
+                })
+              }}
+            >
+              <input
+                type="email"
+                name="email"
+                autoComplete="username"
+                value={account.email}
+                readOnly
+                hidden
+              />
+              <label className="block">
+                {messages.appPassword}
+                <input
+                  className="border-outline block w-full rounded border bg-transparent px-2 py-1"
+                  type="password"
+                  name="password"
+                  autoComplete="new-password"
+                  required
+                />
+              </label>
+              <Button type="submit" variant="secondary" disabled={busy}>
+                {messages.savePassword}
+              </Button>
+            </form>
+          )}
         </div>
       ) : (
         <form
           className="space-y-2"
           onSubmit={(event) => {
             event.preventDefault()
+            const form = event.currentTarget
+            const fields = new FormData(form)
+            const email = String(fields.get('email')).trim()
             run(async () => {
+              if (passwordLogin) {
+                const password = String(fields.get('password'))
+                const { error } = await cloud!.auth.signInWithPassword({
+                  email,
+                  password,
+                })
+                if (error) {
+                  setNotice(messages.passwordError)
+                  return
+                }
+                form.reset()
+                return
+              }
               const { error } = await cloud!.auth.signInWithOtp({
-                email: email.trim(),
+                email,
                 options: { emailRedirectTo: window.location.origin + '/' },
               })
               if (error) throw error
@@ -166,15 +221,42 @@ const Synchronization: React.FC = () => {
             <input
               className="border-outline block w-full rounded border bg-transparent px-2 py-1"
               type="email"
-              autoComplete="email"
+              name="email"
+              autoComplete={passwordLogin ? 'username' : 'email'}
+              spellCheck={false}
               required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
             />
           </label>
+          {passwordLogin && (
+            <label className="block">
+              {messages.password}
+              <input
+                className="border-outline block w-full rounded border bg-transparent px-2 py-1"
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                required
+              />
+            </label>
+          )}
           <Button type="submit" disabled={busy}>
-            {messages.signIn}
+            {passwordLogin ? messages.passwordSignIn : messages.signIn}
           </Button>
+          {isNative ? (
+            <p>{messages.passwordHelp}</p>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                setNotice('')
+                setPasswordLogin(!passwordLogin)
+              }}
+            >
+              {passwordLogin ? messages.signIn : messages.usePassword}
+            </Button>
+          )}
         </form>
       )}
       {notice && (

@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "node ../../scripts/supabase-project.mjs check && cross-env RECOIL_DUPLICATE_ATOM_KEY_CHECKING_ENABLED=false next dev -p 7127",
     "build": "node ../../scripts/supabase-project.mjs check && next build",
-    "build:native": "cross-env FLOW_NATIVE=true next build && cross-env FLOW_NATIVE=true next export",
+    "build:native": "node ../../scripts/supabase-project.mjs check && cross-env FLOW_NATIVE=true next build && cross-env FLOW_NATIVE=true next export",
     "analyze": "node ../../scripts/supabase-project.mjs check && cross-env ANALYZE=true next build",
     "start": "node ../../scripts/supabase-project.mjs check && next start",
     "lint": "next lint"

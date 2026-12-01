@@ -43,10 +43,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           HUSKY: '0'
-      - run: pnpm --filter @flow/reader build:native
+      - name: Build the reader
+        env:
+          FLOW_SUPABASE_PROJECT_REF: ${{ vars.FLOW_SUPABASE_PROJECT_REF }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            : "${FLOW_SUPABASE_PROJECT_REF:?Set FLOW_SUPABASE_PROJECT_REF}"
+            : "${NEXT_PUBLIC_SUPABASE_URL:?Set NEXT_PUBLIC_SUPABASE_URL}"
+            : "${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}"
+          fi
+          pnpm --filter @flow/reader build:native
       - uses: actions/upload-artifact@v4
         with:
-          name: offline-reader
+          name: native-reader
           path: apps/reader/out
           if-no-files-found: error
 
@@ -59,6 +71,9 @@ jobs:
           - os: windows-2025
             platform: windows
             args: --win --x64
+          - os: macos-15
+            platform: macos
+            args: --mac --universal
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -75,14 +90,20 @@ jobs:
           cache-dependency-path: native/desktop/package-lock.json
       - uses: actions/download-artifact@v4
         with:
-          name: offline-reader
+          name: native-reader
           path: apps/reader/out
       - run: npm ci
       - name: Build test installers
         if: github.event_name != 'push'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run package -- ${{ matrix.args }}
+        run: |
+          set -euo pipefail
+          args=(${{ matrix.args }})
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            args+=(-c.mac.identity=- -c.mac.entitlements=mac-adhoc.entitlements.plist -c.mac.entitlementsInherit=mac-adhoc.entitlements.plist)
+          fi
+          npm run package -- "${args[@]}"
       - name: Build release installers
         if: github.event_name == 'push'
         env:
@@ -100,6 +121,13 @@ jobs:
           : "${FLOW_DESKTOP_UPDATE_SIGN_KEY:?Set FLOW_DESKTOP_UPDATE_SIGN_KEY}"
           args=(${{ matrix.args }})
           if [[ "$RUNNER_OS" == macOS ]]; then
+            if [[ -z "$CSC_LINK$CSC_KEY_PASSWORD$APPLE_API_KEY_BASE64$APPLE_API_KEY_ID$APPLE_API_ISSUER" ]]; then
+              # The test-style Mac package is for manual installation and updates.
+              args+=(-c.mac.identity=- -c.mac.entitlements=mac-adhoc.entitlements.plist -c.mac.entitlementsInherit=mac-adhoc.entitlements.plist)
+              CSC_IDENTITY_AUTO_DISCOVERY=false npm run package -- "${args[@]}"
+              rm -f dist/latest-mac.yml
+              exit 0
+            fi
             : "${CSC_LINK:?Set FLOW_MAC_CSC_LINK}"
             : "${CSC_KEY_PASSWORD:?Set FLOW_MAC_CSC_KEY_PASSWORD}"
             : "${APPLE_API_KEY_BASE64:?Set FLOW_MAC_NOTARY_KEY}"
@@ -113,6 +141,23 @@ jobs:
           node sign-updates.cjs prepare
           env -u FLOW_DESKTOP_UPDATE_SIGN_KEY npm run package -- "${args[@]}"
           node sign-updates.cjs sign
+      - name: Verify the Mac app starts
+        if: matrix.platform == 'macos'
+        run: |
+          set -euo pipefail
+          app=dist/mac-universal/Flow\ Reader.app
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/Flow Reader" --user-data-dir="$RUNNER_TEMP/flow-smoke" --remote-debugging-port=9331 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:9331/json/list | jq -e 'any(.[]; .type == "page" and .url == "flow-reader://app/")'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The packaged Mac app did not open the reader." >&2
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}
@@ -141,7 +186,7 @@ jobs:
           gradle-version: '8.14.3'
       - uses: actions/download-artifact@v4
         with:
-          name: offline-reader
+          name: native-reader
           path: apps/reader/out
       - uses: android-actions/setup-android@v3
         with:
@@ -193,7 +238,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: '{windows,android}'
+          pattern: '{windows,macos,android}'
           path: release
           merge-multiple: true
       - name: Publish the complete release
@@ -204,8 +249,14 @@ jobs:
           cd release
           test -s latest.yml
           test -s latest.yml.sig
+          if [[ -e latest-mac.yml || -e latest-mac.yml.sig ]]; then
+            test -s latest-mac.yml
+            test -s latest-mac.yml.sig
+          fi
           test -s FlowReader-android.apk
           test -s "FlowReader-${GITHUB_REF_NAME#v}-win-x64.exe"
+          test -s "FlowReader-${GITHUB_REF_NAME#v}-mac-universal.dmg"
+          test -s "FlowReader-${GITHUB_REF_NAME#v}-mac-universal.zip"
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
               --title "Flow Reader ${GITHUB_REF_NAME#v}" --generate-notes
@@ -216,4 +267,9 @@ jobs:
             exit 0
           fi
           gh release upload "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --clobber
+          if [[ ! -e latest-mac.yml ]]; then
+            gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/flow-release-notes.md"
+            printf '\nmacOS: this build is not notarized by Apple. macOS may require you to allow the app in System Settings → Privacy & Security. Download future updates manually.\n' >> "$RUNNER_TEMP/flow-release-notes.md"
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/flow-release-notes.md"
+          fi
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
