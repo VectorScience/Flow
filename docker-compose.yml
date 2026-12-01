@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  reader:
+    container_name: reader
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+      args:
+        FLOW_SUPABASE_PROJECT_REF: ${FLOW_SUPABASE_PROJECT_REF:-}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
+    restart: always
+    ports:
+      - 3000:3000
+    env_file:
+      - ./apps/reader/.env.local

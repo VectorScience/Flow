@@ -1,0 +1,16 @@
+{
+  "projectRef": "your-project-ref",
+  "projectName": "Your project name",
+  "remoteProjectName": "",
+  "organizationLabel": "Your organization",
+  "envFiles": [
+    "apps/reader/.env",
+    "apps/reader/.env.local",
+    "apps/reader/.env.development",
+    "apps/reader/.env.development.local",
+    "apps/reader/.env.production",
+    "apps/reader/.env.production.local",
+    "apps/reader/.env.test",
+    "apps/reader/.env.test.local"
+  ]
+}
