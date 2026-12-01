@@ -1,4 +1,35 @@
 const path = require('path')
+const fs = require('fs')
+
+const pdfPackage = require.resolve('pdfjs-dist/package.json')
+const pdfRoot = path.dirname(pdfPackage)
+const pdfVersion = require(pdfPackage).version
+
+class PdfAssetsPlugin {
+  apply(compiler) {
+    const name = 'PdfAssetsPlugin'
+    const { Compilation, sources } = compiler.webpack
+    compiler.hooks.thisCompilation.tap(name, (compilation) => {
+      compilation.hooks.processAssets.tap(
+        { name, stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL },
+        () => {
+          const files = ['build/pdf.min.mjs', 'build/pdf.worker.min.mjs']
+          for (const directory of ['cmaps', 'standard_fonts']) {
+            for (const file of fs.readdirSync(path.join(pdfRoot, directory))) {
+              files.push(`${directory}/${file}`)
+            }
+          }
+          for (const file of files) {
+            compilation.emitAsset(
+              `static/pdfjs/${pdfVersion}/${file}`,
+              new sources.RawSource(fs.readFileSync(path.join(pdfRoot, file))),
+            )
+          }
+        },
+      )
+    })
+  }
+}
 
 const withBundleAnalyzer = require('@next/bundle-analyzer')({
   enabled: process.env.ANALYZE === 'true',
@@ -40,8 +71,10 @@ const sentryWebpackPluginOptions = {
  * @type {import('next').NextConfig}
  **/
 const config = {
+  env: { PDFJS_VERSION: pdfVersion },
   pageExtensions: ['ts', 'tsx'],
-  webpack(config) {
+  webpack(config, { isServer }) {
+    if (!isServer) config.plugins.push(new PdfAssetsPlugin())
     return config
   },
   i18n: {

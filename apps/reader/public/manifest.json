@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/web-manifest-combined.json",
   "name": "Flow",
   "short_name": "Flow",
-  "description": "Redefine EPUB reader",
+  "description": "Read EPUB and PDF books",
   "icons": [
     {
       "src": "/icons/192.png",
@@ -36,8 +36,9 @@
     {
       "action": "/",
       "accept": {
-        "application/epub+zip": ".epub",
-        "application/epub": ".epub"
+        "application/epub+zip": [".epub"],
+        "application/epub": [".epub"],
+        "application/pdf": [".pdf"]
       },
       "launch_type": "single-client"
     }

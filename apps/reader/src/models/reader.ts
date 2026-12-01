@@ -14,6 +14,7 @@ import { getBookFile } from '../cloud'
 import { BookRecord, db } from '../db'
 import { attachBookFile, fileToEpub, MissingBookFileError } from '../file'
 import { updateBook } from '../library'
+import { pdfPage, pdfTarget } from '../pdf'
 import { defaultStyle } from '../styles'
 
 import { dfs, find, INode } from './tree'
@@ -92,6 +93,9 @@ export class BookTab extends BaseTab {
   results?: IMatch[]
   activeResultID?: string
   rendered = false
+  pdfPageCount = 0
+  pdfJump?: { target: string }
+  pdfSearch?: (keyword: string) => Promise<IMatch[]>
 
   get container() {
     return this.rendition?.manager?.container as
@@ -105,6 +109,20 @@ export class BookTab extends BaseTab {
   }
 
   display(target?: string, returnable = true) {
+    if (this.book.format === 'pdf') {
+      const page = pdfPage(target)
+      if (!page || !this.pdfPageCount || page > this.pdfPageCount) return
+      if (
+        returnable &&
+        this.location &&
+        page !== this.location.start.displayed.page
+      ) {
+        this.showPrevLocation()
+      }
+      this.pdfJump = { target: target! }
+      this.setPdfPage(page)
+      return
+    }
     this.rendition?.display(target)
     if (returnable) this.showPrevLocation()
   }
@@ -117,6 +135,10 @@ export class BookTab extends BaseTab {
     }
   }
   prev() {
+    if (this.book.format === 'pdf') {
+      this.setPdfPage((this.location?.start.displayed.page ?? 1) - 1)
+      return
+    }
     this.rendition?.prev()
     // avoid content flash
     if (this.container?.scrollLeft === 0 && !this.location?.atStart) {
@@ -124,7 +146,37 @@ export class BookTab extends BaseTab {
     }
   }
   next() {
+    if (this.book.format === 'pdf') {
+      this.setPdfPage((this.location?.start.displayed.page ?? 1) + 1)
+      return
+    }
     this.rendition?.next()
+  }
+
+  setPdfPage(page: number, save = true, label = `Page ${page}`) {
+    if (!Number.isInteger(page) || page < 1 || page > this.pdfPageCount) return
+    const cfi = pdfTarget(page)
+    const percentage = page / this.pdfPageCount
+    if (this.location?.start.cfi !== cfi) {
+      const position = {
+        index: page - 1,
+        href: label,
+        cfi,
+        location: page,
+        percentage,
+        displayed: { page, total: this.pdfPageCount },
+      }
+      this.timeline.unshift({
+        location: {
+          start: position,
+          end: position,
+          atStart: page === 1,
+          atEnd: page === this.pdfPageCount,
+        },
+        timestamp: Date.now(),
+      })
+    }
+    if (save && this.book.cfi !== cfi) this.updateBook({ cfi, percentage })
   }
 
   updateBook(changes: Partial<BookRecord>) {
@@ -208,8 +260,15 @@ export class BookTab extends BaseTab {
     text: string,
     notes?: string,
   ) {
-    const spine = this.section
-    if (!spine?.navitem) return
+    const section = this.section
+    const page = this.book.format === 'pdf' ? pdfPage(cfi) : undefined
+    const spine = page
+      ? { index: page - 1, title: `Page ${page}` }
+      : section?.navitem && {
+          index: section.index,
+          title: section.navitem.label,
+        }
+    if (!spine) return
 
     const i = this.book.annotations.findIndex((a) => a.cfi === cfi)
     let annotation = this.book.annotations[i]
@@ -220,10 +279,7 @@ export class BookTab extends BaseTab {
         id: uuidv4(),
         bookId: this.book.id,
         cfi,
-        spine: {
-          index: spine.index,
-          title: spine.navitem.label,
-        },
+        spine,
         createAt: now,
         updatedAt: now,
         type,
@@ -268,7 +324,9 @@ export class BookTab extends BaseTab {
   // only use throttle/debounce for side effects
   @debounce(1000)
   async onKeywordChange() {
-    this.results = await this.search()
+    const keyword = this.keyword
+    const results = await this.search(keyword)
+    if (keyword === this.keyword) this.results = results
   }
 
   get totalLength() {
@@ -358,6 +416,11 @@ export class BookTab extends BaseTab {
   }
 
   search(keyword = this.keyword) {
+    if (this.book.format === 'pdf') {
+      return keyword && this.pdfSearch
+        ? this.pdfSearch(keyword)
+        : Promise.resolve(undefined)
+    }
     // avoid blocking input
     return new Promise<IMatch[] | undefined>((resolve) => {
       requestIdleCallback(() => {
@@ -384,10 +447,15 @@ export class BookTab extends BaseTab {
     if (this.library) await attachBookFile(this.library, this.book, file)
   }
 
-  async render(el: HTMLDivElement) {
-    if (el === this._el) return
+  async getFile() {
     const file = this.library && (await getBookFile(this.library, this.book.id))
     if (!file) throw new MissingBookFileError()
+    return file
+  }
+
+  async render(el: HTMLDivElement) {
+    if (el === this._el) return
+    const file = await this.getFile()
 
     const epub = await fileToEpub(file)
     await epub.ready

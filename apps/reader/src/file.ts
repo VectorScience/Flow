@@ -3,7 +3,8 @@ import ePub from '@flow/epubjs'
 import { getBookFile } from './cloud'
 import { BookRecord, DB, db } from './db'
 import { libraryWrite, rememberFingerprint, storeBook } from './library'
-import { mapExtToMimes } from './mime'
+import { BookFormat, detectBookFormat, mapExtToMimes } from './mime'
+import { describePdf } from './pdf'
 import { unpack } from './sync'
 
 export async function fileToEpub(file: File) {
@@ -46,44 +47,36 @@ export async function attachBookFile(
     current.fingerprint ||
     (oldFile ? await fingerprintFile(oldFile) : undefined)
   if (expected !== fingerprint)
-    throw new Error('This EPUB is a different edition')
+    throw new Error('This book is a different edition')
 
-  const epub = await fileToEpub(file)
-  try {
-    const url = await epub.coverUrl()
-    const cover = url ? await toDataUrl(url) : null
-    await libraryWrite(library, async () => {
-      const latest = await library.books.get(book.id)
-      if (
-        !latest ||
-        (latest.fingerprint && latest.fingerprint !== fingerprint)
-      ) {
-        throw new Error('This book changed while attaching the EPUB')
-      }
-      await library.files.put({ id: book.id, file })
-      if (cover) await library.covers.put({ id: book.id, cover })
-      await rememberFingerprint(library, book.id, fingerprint)
-    })
-  } finally {
-    epub.destroy()
-  }
+  const { cover } = await describeBook(
+    await file.arrayBuffer(),
+    current.format ?? 'epub',
+  )
+  await libraryWrite(library, async () => {
+    const latest = await library.books.get(book.id)
+    if (!latest || (latest.fingerprint && latest.fingerprint !== fingerprint)) {
+      throw new Error('This book changed while attaching the original')
+    }
+    await library.files.put({ id: book.id, file })
+    if (cover) await library.covers.put({ id: book.id, cover })
+    await rememberFingerprint(library, book.id, fingerprint)
+  })
 }
 
 export async function handleFiles(files: Iterable<File>) {
   const library = db
   const books: BookRecord[] = []
   for (const file of files) {
+    const format = detectBookFormat(file)
     if (
       /\.zip$/i.test(file.name) ||
-      (!/\.epub$/i.test(file.name) && mapExtToMimes['.zip'].includes(file.type))
+      (!format && mapExtToMimes['.zip'].includes(file.type))
     ) {
       await unpack(file, library)
       continue
     }
-    if (
-      !mapExtToMimes['.epub'].includes(file.type) &&
-      !/\.epub$/i.test(file.name)
-    ) {
+    if (!format) {
       console.error(`Unsupported file type: ${file.type}`)
       continue
     }
@@ -121,36 +114,44 @@ export async function addBook(file: File, library = db) {
       }
     }
   }
+  const format = detectBookFormat(file) ?? 'epub'
+  const { metadata, cover } = await describeBook(data, format)
+  const book: BookRecord = {
+    id: fingerprint,
+    fingerprint,
+    ...(format === 'pdf' && { format }),
+    name: file.name || `${metadata.title || 'Untitled'}.${format}`,
+    size: file.size,
+    metadata,
+    createdAt: Date.now(),
+    definitions: [],
+    annotations: [],
+  }
+  if (library) {
+    return libraryWrite(library, async () => {
+      const concurrent = await library.books.get(fingerprint)
+      if (concurrent) {
+        if (!(await library.files.get(fingerprint))) {
+          await library.files.put({ id: fingerprint, file })
+          if (cover) await library.covers.put({ id: fingerprint, cover })
+        }
+        return concurrent
+      }
+      await storeBook(library, book, file, cover)
+      return book
+    })
+  }
+  return book
+}
+
+async function describeBook(data: ArrayBuffer, format: BookFormat) {
+  if (format === 'pdf') return describePdf(data)
+
   const epub = ePub(data)
   try {
     const metadata = await epub.loaded.metadata
-    const book: BookRecord = {
-      id: fingerprint,
-      fingerprint,
-      name: file.name || `${metadata.title}.epub`,
-      size: file.size,
-      metadata,
-      createdAt: Date.now(),
-      definitions: [],
-      annotations: [],
-    }
     const url = await epub.coverUrl()
-    const cover = url ? await toDataUrl(url) : null
-    if (library) {
-      return libraryWrite(library, async () => {
-        const concurrent = await library.books.get(fingerprint)
-        if (concurrent) {
-          if (!(await library.files.get(fingerprint))) {
-            await library.files.put({ id: fingerprint, file })
-            if (cover) await library.covers.put({ id: fingerprint, cover })
-          }
-          return concurrent
-        }
-        await storeBook(library, book, file, cover)
-        return book
-      })
-    }
-    return book
+    return { metadata, cover: url ? await toDataUrl(url) : null }
   } finally {
     epub.destroy()
   }
@@ -173,10 +174,12 @@ async function toDataUrl(url: string) {
 
 export async function fetchBook(url: string) {
   const library = db
-  const filename = decodeURIComponent(/\/([^/]*\.epub)$/i.exec(url)?.[1] ?? '')
+  const pathname = new URL(url).pathname
+  const filename = decodeURIComponent(pathname.split('/').pop() ?? '')
   const existing = await library?.books.where('name').equals(filename).first()
   if (existing && (await library?.files.get(existing.id))) return existing
   const res = await fetch(url)
   if (!res.ok) throw new Error(`Unable to download book (HTTP ${res.status})`)
-  return addBook(new File([await res.blob()], filename), library)
+  const data = await res.blob()
+  return addBook(new File([data], filename, { type: data.type }), library)
 }

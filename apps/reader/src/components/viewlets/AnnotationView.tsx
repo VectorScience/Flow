@@ -6,6 +6,7 @@ import { VscCopy } from 'react-icons/vsc'
 import { Annotation } from '@flow/reader/annotation'
 import { useTranslation } from '@flow/reader/hooks'
 import { reader, useReaderSnapshot } from '@flow/reader/models'
+import { pdfPage } from '@flow/reader/pdf'
 import { copy, group, keys } from '@flow/reader/utils'
 
 import { Row } from '../Row'
@@ -45,6 +46,14 @@ const DefinitionPane: React.FC = () => {
 const AnnotationPane: React.FC = () => {
   const { focusedBookTab } = useReaderSnapshot()
   const t = useTranslation('annotation')
+  const pdf = useTranslation('pdf')
+
+  function heading(annotation?: Annotation) {
+    const page = pdfPage(annotation?.cfi)
+    return page
+      ? pdf('page_label').replace('{n}', String(page))
+      : annotation?.spine.title
+  }
 
   const annotations = useMemo(
     () => (focusedBookTab?.book.annotations as Annotation[]) ?? [],
@@ -58,7 +67,7 @@ const AnnotationPane: React.FC = () => {
   const exportAnnotations = () => {
     // process annotations to be under each section
     // group annotations by title
-    const grouped = group(annotations, (a) => a.spine.title)
+    const grouped = group(annotations, (a) => heading(a) ?? '')
     const exported: Record<string, any[]> = {}
     for (const chapter in grouped) {
       const annotations =
@@ -101,7 +110,11 @@ const AnnotationPane: React.FC = () => {
       }
     >
       {keys(groupedAnnotation).map((k) => (
-        <AnnotationBlock key={k} annotations={groupedAnnotation[k]!} />
+        <AnnotationBlock
+          key={k}
+          annotations={groupedAnnotation[k]!}
+          title={heading(groupedAnnotation[k]?.[0])}
+        />
       ))}
     </Pane>
   )
@@ -109,8 +122,12 @@ const AnnotationPane: React.FC = () => {
 
 interface AnnotationBlockProps {
   annotations: Annotation[]
+  title?: string
 }
-const AnnotationBlock: React.FC<AnnotationBlockProps> = ({ annotations }) => {
+const AnnotationBlock: React.FC<AnnotationBlockProps> = ({
+  annotations,
+  title,
+}) => {
   const [expanded, toggle] = useBoolean(true)
 
   return (
@@ -122,7 +139,7 @@ const AnnotationBlock: React.FC<AnnotationBlockProps> = ({ annotations }) => {
         toggle={toggle}
         subitems={annotations}
       >
-        {annotations[0]?.spine.title}
+        {title}
       </Row>
 
       {expanded && (

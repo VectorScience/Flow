@@ -11,6 +11,7 @@ import {
   rememberFingerprint,
   storeBook,
 } from './library'
+import { bookMime } from './mime'
 
 interface SerializedBooks {
   version: number
@@ -20,6 +21,10 @@ interface SerializedBooks {
 }
 
 const dataFilename = 'data.json'
+
+function bookFilePath(book: BookRecord) {
+  return `book-files/${book.id}.${book.format ?? 'epub'}`
+}
 
 export async function pack() {
   const library = db
@@ -33,7 +38,7 @@ export async function pack() {
 
   for (const entry of entries) {
     const file = entry.file ?? (await getBookFile(library, entry.book.id))
-    if (file) zip.file(`book-files/${entry.book.id}.epub`, file)
+    if (file) zip.file(bookFilePath(entry.book), file)
     else missingFiles.push(entry.book.id)
   }
   zip.file(
@@ -63,8 +68,7 @@ export async function unpack(file: File, library = db) {
   const covers = JSON.parse(await coversJSON.async('text')) as CoverRecord[]
   const entries: { book: BookRecord; file?: File; cover: string | null }[] = []
   for (const book of books) {
-    const path =
-      version >= 2 ? `book-files/${book.id}.epub` : `files/${book.name}`
+    const path = version >= 2 ? bookFilePath(book) : `files/${book.name}`
     const entry = zip.file(path)
     if (!entry && (version < 3 || !missingFiles?.includes(book.id))) {
       throw new Error(`Missing file: ${book.name}`)
@@ -77,7 +81,7 @@ export async function unpack(file: File, library = db) {
     entries.push({
       book: { ...book, fingerprint },
       file: data
-        ? new File([data], book.name, { type: 'application/epub+zip' })
+        ? new File([data], book.name, { type: bookMime(book.format) })
         : undefined,
       cover: covers.find((item) => item.id === book.id)?.cover ?? null,
     })

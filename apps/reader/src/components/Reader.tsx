@@ -38,6 +38,7 @@ import {
   setClickedAnnotation,
   Annotations,
 } from './Annotation'
+import { PdfPane } from './PdfPane'
 import { Tab } from './Tab'
 import { TextSelectionMenu } from './TextSelectionMenu'
 import { DropZone, SplitView, useDndContext, useSplitViewItem } from './base'
@@ -45,6 +46,26 @@ import * as pages from './pages'
 
 function handleKeyDown(tab?: BookTab) {
   return (e: KeyboardEvent) => {
+    if (tab?.book.format === 'pdf') {
+      const target = e.target
+      if (
+        target instanceof HTMLElement &&
+        target.closest('input, textarea, select, button, [contenteditable]')
+      )
+        return
+      if (window.getSelection()?.toString()) return
+      if (
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight' ||
+        e.code === 'Space'
+      ) {
+        e.preventDefault()
+        if (e.code === 'ArrowLeft' || (e.code === 'Space' && e.shiftKey))
+          tab.prev()
+        else tab.next()
+      }
+      return
+    }
     try {
       switch (e.code) {
         case 'ArrowLeft':
@@ -181,7 +202,11 @@ function ReaderGroup({ index }: ReaderGroupProps) {
         {group.tabs.map((tab, i) => (
           <PaneContainer active={i === selectedIndex} key={tab.id}>
             {tab instanceof BookTab ? (
-              <BookPane tab={tab} onMouseDown={handleMouseDown} />
+              tab.book.format === 'pdf' ? (
+                <PdfPane tab={tab} />
+              ) : (
+                <BookPane tab={tab} onMouseDown={handleMouseDown} />
+              )
             ) : (
               <tab.Component />
             )}

@@ -5,6 +5,7 @@ import { PackagingMetadataObject } from '@flow/epubjs/types/packaging'
 
 import { Annotation } from './annotation'
 import { fileToEpub } from './file'
+import type { BookFormat } from './mime'
 import { TypographyConfiguration } from './state'
 
 export interface FileRecord {
@@ -30,10 +31,11 @@ export interface CoverRecord {
 
 export interface BookRecord {
   id: string
+  format?: BookFormat
   fingerprint?: string
   name: string
   size: number
-  metadata: PackagingMetadataObject
+  metadata: Partial<PackagingMetadataObject>
   createdAt: number
   updatedAt?: number
   cfi?: string

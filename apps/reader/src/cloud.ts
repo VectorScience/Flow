@@ -11,6 +11,7 @@ import {
   materializeBook,
   mergeRemoteRecords,
 } from './library'
+import { BookFormat, bookMime } from './mime'
 
 export const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(
   /\/$/,
@@ -60,6 +61,7 @@ async function uploadFile(
   book: string,
   asset: string,
   file: File,
+  format?: BookFormat,
 ) {
   if (!cloud || !projectUrl || !publishableKey)
     throw new Error('Cloud sync is unavailable')
@@ -80,7 +82,7 @@ async function uploadFile(
       metadata: {
         bucketName: bucket,
         objectName: path,
-        contentType: 'application/epub+zip',
+        contentType: bookMime(format),
         cacheControl: '0',
       },
       fingerprint: async () => `flow:${cloudProject}:${path}`,
@@ -113,7 +115,7 @@ export async function getBookFile(library: DB, id: string) {
     .download(objectPath(library, id, original.asset))
   if (error) throw error
   const file = new File([data], book.name, {
-    type: 'application/epub+zip',
+    type: bookMime(book.format),
   })
   return libraryWrite(library, async () => {
     const current = await getCloudBookFile(library, id)
@@ -133,9 +135,18 @@ async function pushRecord(library: DB, item: SyncRecord) {
   const isFile = item.key.startsWith('file/')
   const original = isFile ? (item.value as CloudBookFile | null) : null
   if (original) {
-    const file = await library.files.get(item.bookId)
-    if (!file) throw new Error('Book file is unavailable')
-    await uploadFile(library, item.bookId, original.asset, file.file)
+    const [file, book] = await Promise.all([
+      library.files.get(item.bookId),
+      library.books.get(item.bookId),
+    ])
+    if (!file || !book) throw new Error('Book file is unavailable')
+    await uploadFile(
+      library,
+      item.bookId,
+      original.asset,
+      file.file,
+      book.format,
+    )
   }
 
   const { data, error } = await cloud

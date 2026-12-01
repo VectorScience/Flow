@@ -182,7 +182,7 @@ const Library: React.FC = () => {
         <div>
           <TextField
             name={SOURCE}
-            placeholder="https://link.to/remote.epub"
+            placeholder="https://example.com/book.pdf"
             type="url"
             hideLabel
             actions={[
@@ -292,14 +292,15 @@ const Library: React.FC = () => {
                 <Button className="relative">
                   <input
                     type="file"
-                    accept="application/epub+zip,application/epub,application/zip"
+                    accept=".epub,.pdf,.zip,application/epub+zip,application/epub,application/pdf,application/zip"
                     className="absolute inset-0 cursor-pointer opacity-0"
                     onChange={(e) => {
                       const files = e.target.files
                       if (files)
-                        handleFiles(files).catch(() =>
-                          setError(messages.libraryError),
-                        )
+                        handleFiles(files).catch((error) => {
+                          console.error(error)
+                          setError(messages.libraryError)
+                        })
                     }}
                     multiple
                   />

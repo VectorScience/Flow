@@ -25,9 +25,9 @@ const en = {
   originalInCloud: 'Original in cloud',
   originalLocal: 'Original on this device',
   originalNeeded: 'Original needed',
-  missingOriginal: 'The original EPUB is needed on this device.',
-  chooseOriginal: 'Choose the original EPUB',
-  wrongOriginal: 'Could not attach this EPUB. Choose the same edition.',
+  missingOriginal: 'The original file is needed on this device.',
+  chooseOriginal: 'Choose the original file',
+  wrongOriginal: 'Could not attach this file. Choose the same edition.',
 }
 
 const zh: typeof en = {
@@ -55,9 +55,9 @@ const zh: typeof en = {
   originalInCloud: '原件已上云',
   originalLocal: '原件在本机',
   originalNeeded: '需要原件',
-  missingOriginal: '请在这台设备上选择这本书的 EPUB 原件。',
-  chooseOriginal: '选择 EPUB 原件',
-  wrongOriginal: '无法关联这本 EPUB，请选择同一版本的原件。',
+  missingOriginal: '请在这台设备上选择这本书的原件。',
+  chooseOriginal: '选择原件',
+  wrongOriginal: '无法关联这个文件，请选择同一版本的原件。',
 }
 
 const ja: typeof en = {
@@ -85,9 +85,10 @@ const ja: typeof en = {
   originalInCloud: '原本はクラウドに保存済み',
   originalLocal: '原本はこの端末に保存済み',
   originalNeeded: '原本が必要です',
-  missingOriginal: 'この端末で元の EPUB ファイルを選択してください。',
-  chooseOriginal: '元の EPUB を選択',
-  wrongOriginal: 'EPUB を関連付けられませんでした。同じ版を選択してください。',
+  missingOriginal: 'この端末で元のファイルを選択してください。',
+  chooseOriginal: '元のファイルを選択',
+  wrongOriginal:
+    'ファイルを関連付けられませんでした。同じ版を選択してください。',
 }
 
 const de: typeof en = {
@@ -120,10 +121,10 @@ const de: typeof en = {
   originalInCloud: 'Original in der Cloud',
   originalLocal: 'Original auf diesem Gerät',
   originalNeeded: 'Original erforderlich',
-  missingOriginal: 'Wähle auf diesem Gerät die ursprüngliche EPUB-Datei aus.',
-  chooseOriginal: 'Ursprüngliche EPUB-Datei wählen',
+  missingOriginal: 'Wähle auf diesem Gerät die ursprüngliche Datei aus.',
+  chooseOriginal: 'Ursprüngliche Datei wählen',
   wrongOriginal:
-    'Die EPUB-Datei konnte nicht zugeordnet werden. Wähle dieselbe Ausgabe.',
+    'Die Datei konnte nicht zugeordnet werden. Wähle dieselbe Ausgabe.',
 }
 
 const messages: Record<string, typeof en> = {
