@@ -71,7 +71,7 @@ jobs:
           - os: windows-2025
             platform: windows
             args: --win --x64
-          - os: macos-15
+          - os: macos-15-intel
             platform: macos
             args: --mac --universal
     runs-on: ${{ matrix.os }}
