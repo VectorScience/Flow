@@ -1,4 +1,4 @@
-import { useRouter } from 'next/router'
+import { useReaderLocale } from './hooks/useReaderLocale'
 
 const en = {
   unavailable: 'Cloud sync is unavailable on this site.',
@@ -135,5 +135,5 @@ const messages: Record<string, typeof en> = {
 }
 
 export function useCloudMessages() {
-  return messages[useRouter().locale ?? 'en-US'] ?? en
+  return messages[useReaderLocale().locale] ?? en
 }

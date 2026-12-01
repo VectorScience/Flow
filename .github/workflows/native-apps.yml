@@ -1,0 +1,221 @@
+name: Native apps
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/native-apps.yml
+      - apps/reader/**
+      - native/**
+      - packages/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - scripts/**
+      - tsconfig*.json
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-apps-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  reader:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Verify release version
+        if: github.event_name == 'push'
+        run: |
+          version="$(node -p 'require("./native/desktop/package.json").version')"
+          test "$GITHUB_REF_NAME" = "v$version"
+      - run: pnpm install --frozen-lockfile
+        env:
+          HUSKY: '0'
+      - run: pnpm --filter @flow/reader build:native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-reader
+          path: apps/reader/out
+          if-no-files-found: error
+
+  desktop:
+    needs: reader
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            platform: windows
+            args: --win --x64
+          - os: macos-15
+            platform: macos
+            args: --mac --universal
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: native/desktop/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-reader
+          path: apps/reader/out
+      - run: npm ci
+      - name: Build test installers
+        if: github.event_name != 'push'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run package -- ${{ matrix.args }}
+      - name: Build release installers
+        if: github.event_name == 'push'
+        env:
+          FLOW_DESKTOP_UPDATE_SIGN_KEY: ${{ secrets.FLOW_DESKTOP_UPDATE_SIGN_KEY }}
+          CSC_LINK: ${{ matrix.platform == 'macos' && secrets.FLOW_MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.platform == 'macos' && secrets.FLOW_MAC_CSC_KEY_PASSWORD || '' }}
+          APPLE_API_KEY_BASE64: ${{ matrix.platform == 'macos' && secrets.FLOW_MAC_NOTARY_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ matrix.platform == 'macos' && secrets.FLOW_MAC_NOTARY_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ matrix.platform == 'macos' && secrets.FLOW_MAC_NOTARY_ISSUER || '' }}
+          WIN_CSC_LINK: ${{ matrix.platform == 'windows' && secrets.FLOW_WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ matrix.platform == 'windows' && secrets.FLOW_WIN_CSC_KEY_PASSWORD || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.platform == 'macos' }}
+        run: |
+          set -euo pipefail
+          : "${FLOW_DESKTOP_UPDATE_SIGN_KEY:?Set FLOW_DESKTOP_UPDATE_SIGN_KEY}"
+          args=(${{ matrix.args }})
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            : "${CSC_LINK:?Set FLOW_MAC_CSC_LINK}"
+            : "${CSC_KEY_PASSWORD:?Set FLOW_MAC_CSC_KEY_PASSWORD}"
+            : "${APPLE_API_KEY_BASE64:?Set FLOW_MAC_NOTARY_KEY}"
+            : "${APPLE_API_KEY_ID:?Set FLOW_MAC_NOTARY_KEY_ID}"
+            : "${APPLE_API_ISSUER:?Set FLOW_MAC_NOTARY_ISSUER}"
+            export APPLE_API_KEY="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
+            trap 'rm -f "$APPLE_API_KEY"' EXIT
+            printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$APPLE_API_KEY"
+            args+=(-c.mac.forceCodeSigning=true)
+          fi
+          node sign-updates.cjs prepare
+          env -u FLOW_DESKTOP_UPDATE_SIGN_KEY npm run package -- "${args[@]}"
+          node sign-updates.cjs sign
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            native/desktop/dist/FlowReader-*.exe
+            native/desktop/dist/FlowReader-*.dmg
+            native/desktop/dist/FlowReader-*.zip
+            native/desktop/dist/FlowReader-*.blockmap
+            native/desktop/dist/latest*.yml
+            native/desktop/dist/latest*.yml.sig
+
+  android:
+    needs: reader
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-reader
+          path: apps/reader/out
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Build test APK
+        if: github.event_name != 'push'
+        run: |
+          gradle -p native/android :app:assembleDebug
+          cp native/android/app/build/outputs/apk/debug/app-debug.apk native/android/FlowReader-android-debug.apk
+      - name: Build signed release APK
+        if: github.event_name == 'push'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FLOW_ANDROID_KEYSTORE }}
+          FLOW_ANDROID_STORE_PASSWORD: ${{ secrets.FLOW_ANDROID_STORE_PASSWORD }}
+          FLOW_ANDROID_KEY_ALIAS: ${{ secrets.FLOW_ANDROID_KEY_ALIAS }}
+          FLOW_ANDROID_KEY_PASSWORD: ${{ secrets.FLOW_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Set FLOW_ANDROID_KEYSTORE}"
+          : "${FLOW_ANDROID_STORE_PASSWORD:?Set FLOW_ANDROID_STORE_PASSWORD}"
+          : "${FLOW_ANDROID_KEY_ALIAS:?Set FLOW_ANDROID_KEY_ALIAS}"
+          : "${FLOW_ANDROID_KEY_PASSWORD:?Set FLOW_ANDROID_KEY_PASSWORD}"
+          export FLOW_ANDROID_KEYSTORE="$RUNNER_TEMP/flow-release.keystore"
+          trap 'rm -f "$FLOW_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$FLOW_ANDROID_KEYSTORE"
+          gradle --no-daemon -p native/android :app:assembleRelease
+          apk=native/android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          cp "$apk" native/android/FlowReader-android.apk
+      - name: Verify the bundled offline reader
+        run: unzip -t native/android/FlowReader-android*.apk 'assets/_next/static/pdfjs/*/build/pdf.worker.min.mjs' 'assets/_next/static/pdfjs/*/legacy/build/pdf.worker.min.mjs' 'assets/_next/static/chunks/pages/_app-*.js'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          if-no-files-found: error
+          path: |
+            native/android/FlowReader-android.apk
+            native/android/FlowReader-android-debug.apk
+
+  release:
+    if: github.event_name == 'push'
+    needs: [desktop, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{windows,macos,android}'
+          path: release
+          merge-multiple: true
+      - name: Publish the complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release
+          test -s latest.yml
+          test -s latest-mac.yml
+          test -s latest.yml.sig
+          test -s latest-mac.yml.sig
+          test -s FlowReader-android.apk
+          test -s "FlowReader-${GITHUB_REF_NAME#v}-win-x64.exe"
+          test -s "FlowReader-${GITHUB_REF_NAME#v}-mac-universal.dmg"
+          test -s "FlowReader-${GITHUB_REF_NAME#v}-mac-universal.zip"
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "Flow Reader ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+          draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [[ "$draft" != true ]]; then
+            echo "Release $GITHUB_REF_NAME is already published."
+            exit 0
+          fi
+          gh release upload "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

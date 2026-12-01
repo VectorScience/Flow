@@ -1,10 +1,10 @@
-import { useRouter } from 'next/router'
 import { useState } from 'react'
 
 import { cloud } from '@flow/reader/cloud'
 import { useCloudMessages } from '@flow/reader/cloudMessages'
 import { db, localDb } from '@flow/reader/db'
 import { ColorScheme, useColorScheme, useTranslation } from '@flow/reader/hooks'
+import { useReaderLocale } from '@flow/reader/hooks/useReaderLocale'
 import { useSettings } from '@flow/reader/state'
 import { copyLocalLibrary } from '@flow/reader/sync'
 
@@ -16,7 +16,7 @@ import { Page } from '../Page'
 
 export const Settings: React.FC = () => {
   const { scheme, setScheme } = useColorScheme()
-  const { asPath, push, locale, locales } = useRouter()
+  const { locale, locales, setLocale } = useReaderLocale()
   const [settings, setSettings] = useSettings()
   const t = useTranslation('settings')
   const { account } = useCloud()
@@ -25,12 +25,7 @@ export const Settings: React.FC = () => {
     <Page headline={t('title')}>
       <div className="space-y-6">
         <Item title={t('language')}>
-          <Select
-            value={locale}
-            onChange={(e) => {
-              push(asPath, undefined, { locale: e.target.value })
-            }}
-          >
+          <Select value={locale} onChange={(e) => setLocale(e.target.value)}>
             {locales?.map((loc) => (
               <option key={loc} value={loc}>
                 {localeNames[loc] || loc}

@@ -1,6 +1,6 @@
-import { saveAs } from 'file-saver'
 import JSZip from 'jszip'
 
+import { saveBackup } from './backup'
 import { getBookFile } from './cloud'
 import { BookRecord, CoverRecord, db, DB, localDb } from './db'
 import { fingerprintFile } from './file'
@@ -52,7 +52,10 @@ export async function pack() {
   )
 
   const date = new Intl.DateTimeFormat('fr-CA').format().replaceAll('-', '')
-  saveAs(await zip.generateAsync({ type: 'blob' }), `flow_backup_${date}.zip`)
+  await saveBackup(
+    await zip.generateAsync({ type: 'blob' }),
+    `flow_backup_${date}.zip`,
+  )
 }
 
 export async function unpack(file: File, library = db) {

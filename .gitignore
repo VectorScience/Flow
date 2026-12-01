@@ -11,6 +11,7 @@ coverage
 
 # next.js
 .next/
+.next-native/
 out/
 build
 dist
@@ -49,3 +50,8 @@ yarn-error.log*
 /.flow-npm-cache/
 /.flow-pnpm-store/
 /.flow-qa/
+/native/android/.gradle/
+/native/android/local.properties
+/native/android/FlowReader-android*.apk
+*.jks
+*.keystore

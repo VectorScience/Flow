@@ -8,19 +8,22 @@ import { RecoilRoot } from 'recoil'
 
 import { Layout, Theme } from '../components'
 import { CloudLibrary } from '../components/CloudLibrary'
+import { ReaderLocale } from '../hooks/useReaderLocale'
 
 export default function MyApp({ Component, pageProps }: AppProps) {
   return (
     <ErrorBoundary fallback={<Fallback />}>
       <LiteralProvider>
-        <CloudLibrary>
-          <RecoilRoot>
-            <Theme />
-            <Layout>
-              <Component {...pageProps} />
-            </Layout>
-          </RecoilRoot>
-        </CloudLibrary>
+        <ReaderLocale>
+          <CloudLibrary>
+            <RecoilRoot>
+              <Theme />
+              <Layout>
+                <Component {...pageProps} />
+              </Layout>
+            </RecoilRoot>
+          </CloudLibrary>
+        </ReaderLocale>
       </LiteralProvider>
     </ErrorBoundary>
   )

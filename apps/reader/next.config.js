@@ -4,6 +4,7 @@ const fs = require('fs')
 const pdfPackage = require.resolve('pdfjs-dist/package.json')
 const pdfRoot = path.dirname(pdfPackage)
 const pdfVersion = require(pdfPackage).version
+const isNative = process.env.FLOW_NATIVE === 'true'
 
 class PdfAssetsPlugin {
   apply(compiler) {
@@ -14,6 +15,7 @@ class PdfAssetsPlugin {
         { name, stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL },
         () => {
           const files = ['build/pdf.min.mjs', 'build/pdf.worker.min.mjs']
+          if (isNative) files.push(...files.map((file) => `legacy/${file}`))
           for (const directory of ['cmaps', 'standard_fonts']) {
             for (const file of fs.readdirSync(path.join(pdfRoot, directory))) {
               files.push(`${directory}/${file}`)
@@ -23,6 +25,7 @@ class PdfAssetsPlugin {
             compilation.emitAsset(
               `static/pdfjs/${pdfVersion}/${file}`,
               new sources.RawSource(fs.readFileSync(path.join(pdfRoot, file))),
+              { minimized: file.endsWith('.min.mjs') },
             )
           }
         },
@@ -37,7 +40,7 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
 const { withSentryConfig } = require('@sentry/nextjs')
 const withPWA = require('next-pwa')({
   dest: 'public',
-  disable: process.env.NODE_ENV === 'development',
+  disable: isNative || process.env.NODE_ENV === 'development',
   runtimeCaching: [
     { urlPattern: /^https:\/\/[^/]+\.supabase\.co\//i, handler: 'NetworkOnly' },
     ...require('next-pwa/cache'),
@@ -71,22 +74,35 @@ const sentryWebpackPluginOptions = {
  * @type {import('next').NextConfig}
  **/
 const config = {
-  env: { PDFJS_VERSION: pdfVersion },
+  env: {
+    PDFJS_VERSION: pdfVersion,
+    FLOW_NATIVE: String(isNative),
+    ...(isNative && {
+      NEXT_PUBLIC_SUPABASE_URL: '',
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '',
+      NEXT_PUBLIC_SENTRY_DSN: '',
+      NEXT_PUBLIC_GTM_ID: '',
+    }),
+  },
+  ...(isNative && { distDir: '.next-native' }),
   pageExtensions: ['ts', 'tsx'],
   webpack(config, { isServer }) {
     if (!isServer) config.plugins.push(new PdfAssetsPlugin())
     return config
   },
-  i18n: {
-    locales: ['en-US', 'zh-CN', 'ja-JP', 'de-DE'],
-    defaultLocale: 'en-US',
-  },
-  ...(IS_DOCKER && {
-    output: 'standalone',
-    experimental: {
-      outputFileTracingRoot: path.join(__dirname, '../../'),
+  ...(!isNative && {
+    i18n: {
+      locales: ['en-US', 'zh-CN', 'ja-JP', 'de-DE'],
+      defaultLocale: 'en-US',
     },
   }),
+  ...(IS_DOCKER &&
+    !isNative && {
+      output: 'standalone',
+      experimental: {
+        outputFileTracingRoot: path.join(__dirname, '../../'),
+      },
+    }),
 }
 
 const base = withPWA(withTM(withBundleAnalyzer(config)))
@@ -100,4 +116,4 @@ const prod = withSentryConfig(
   sentryWebpackPluginOptions,
 )
 
-module.exports = IS_DEV ? dev : IS_DOCKER ? docker : prod
+module.exports = IS_DEV ? dev : IS_DOCKER || isNative ? docker : prod

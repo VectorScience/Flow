@@ -2,6 +2,11 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 
 declare const __webpack_public_path__: string
 
+const pdfBuild =
+  process.env.FLOW_NATIVE === 'true' && !('withResolvers' in Promise)
+    ? 'legacy/build'
+    : 'build'
+
 export type PdfRect = [left: number, top: number, width: number, height: number]
 
 export function pdfTarget(page: number, rects: PdfRect[] = []) {
@@ -39,7 +44,7 @@ function pdfAssets() {
 }
 
 export function loadPdfJs(): Promise<typeof import('pdfjs-dist')> {
-  const url = new URL('build/pdf.min.mjs', pdfAssets()).href
+  const url = new URL(`${pdfBuild}/pdf.min.mjs`, pdfAssets()).href
   // PDF.js is already bundled. Load it as a browser module to preserve its runtime.
   return import(/* webpackIgnore: true */ url)
 }
@@ -48,7 +53,7 @@ export async function openPdf(data: ArrayBuffer) {
   const pdfjs = await loadPdfJs()
   const assets = pdfAssets()
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    'build/pdf.worker.min.mjs',
+    `${pdfBuild}/pdf.worker.min.mjs`,
     assets,
   ).href
   return pdfjs.getDocument({

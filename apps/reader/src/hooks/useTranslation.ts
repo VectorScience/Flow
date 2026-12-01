@@ -1,10 +1,11 @@
-import { useRouter } from 'next/router'
 import { useCallback } from 'react'
 
 import locales from '../../locales'
 
+import { useReaderLocale } from './useReaderLocale'
+
 export function useTranslation(scope?: string) {
-  const { locale } = useRouter()
+  const { locale } = useReaderLocale()
 
   return useCallback(
     (key: string) => {

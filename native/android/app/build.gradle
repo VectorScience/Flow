@@ -1,0 +1,85 @@
+plugins {
+    id 'com.android.application' version '8.11.0'
+}
+
+def desktop = new groovy.json.JsonSlurper().parse(rootProject.file('../desktop/package.json'))
+def version = desktop.version
+if (!(version ==~ /[1-9]\d{0,3}\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})/)) {
+    throw new GradleException('The app version must have three numeric components')
+}
+def parts = version.tokenize('.').collect { it.toInteger() }
+def buildNumber = parts[0] * 1000000L + parts[1] * 1000 + parts[2]
+if (buildNumber > 2100000000) throw new GradleException('Android version code is out of range')
+def keystore = providers.environmentVariable('FLOW_ANDROID_KEYSTORE').orNull
+def generatedResources = layout.buildDirectory.dir('generated/flow-res')
+def copyReaderIcon = tasks.register('copyReaderIcon', Copy) {
+    from rootProject.file('../../apps/reader/public/icons/192.png')
+    into generatedResources.map { it.dir('drawable-nodpi') }
+    rename { 'flow_icon.png' }
+}
+
+android {
+    namespace = 'io.github.vectorscience.flow'
+    compileSdk = 36
+    buildToolsVersion = '36.0.0'
+
+    defaultConfig {
+        applicationId = desktop.build.appId
+        minSdk = 26
+        targetSdk = 36
+        versionCode = buildNumber.toInteger()
+        versionName = version
+        buildConfigField 'String', 'RELEASE_REPOSITORY', '"' + desktop.build.publish.owner + '/' + desktop.build.publish.repo + '"'
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    androidResources {
+        // AAPT's default excludes underscore-prefixed directories, including Next.js's _next.
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!sw.js:!workbox-*:!fallback-*'
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    sourceSets.main.assets.srcDir(rootProject.file('../../apps/reader/out'))
+    sourceSets.main.res.srcDir(generatedResources)
+
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = providers.environmentVariable('FLOW_ANDROID_STORE_PASSWORD').get()
+                keyAlias = providers.environmentVariable('FLOW_ANDROID_KEY_ALIAS').get()
+                keyPassword = providers.environmentVariable('FLOW_ANDROID_KEY_PASSWORD').get()
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = '.debug'
+        }
+        release {
+            if (keystore) signingConfig = signingConfigs.release
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.16.0'
+    implementation 'androidx.webkit:webkit:1.14.0'
+}
+
+tasks.named('preBuild') {
+    dependsOn copyReaderIcon
+    doFirst {
+        if (!rootProject.file('../../apps/reader/out/index.html').isFile()) {
+            throw new GradleException('Run pnpm --filter @flow/reader build:native before building the APK')
+        }
+    }
+}
