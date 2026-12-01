@@ -59,9 +59,6 @@ jobs:
           - os: windows-2025
             platform: windows
             args: --win --x64
-          - os: macos-15
-            platform: macos
-            args: --mac --universal
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -193,7 +190,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: '{windows,macos,android}'
+          pattern: '{windows,android}'
           path: release
           merge-multiple: true
       - name: Publish the complete release
@@ -203,13 +200,9 @@ jobs:
           set -euo pipefail
           cd release
           test -s latest.yml
-          test -s latest-mac.yml
           test -s latest.yml.sig
-          test -s latest-mac.yml.sig
           test -s FlowReader-android.apk
           test -s "FlowReader-${GITHUB_REF_NAME#v}-win-x64.exe"
-          test -s "FlowReader-${GITHUB_REF_NAME#v}-mac-universal.dmg"
-          test -s "FlowReader-${GITHUB_REF_NAME#v}-mac-universal.zip"
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
               --title "Flow Reader ${GITHUB_REF_NAME#v}" --generate-notes

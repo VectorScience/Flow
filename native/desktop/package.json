@@ -1,7 +1,7 @@
 {
   "name": "flow-reader",
   "productName": "Flow Reader",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "An offline EPUB and PDF reader",
   "author": "VectorScience",
