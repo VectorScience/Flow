@@ -77,7 +77,12 @@ function startUpdates() {
       const signedInfo = load(manifest.toString('utf8'))
       if (`v${signedInfo.version}` !== tag)
         throw new Error('Update version does not match its tag')
-      autoUpdater.setFeedURL({ provider: 'generic', url })
+      // GitHub's release CDN can reject requests that combine multiple ranges.
+      autoUpdater.setFeedURL({
+        provider: 'generic',
+        url,
+        useMultipleRangeRequest: false,
+      })
       const result = await autoUpdater.checkForUpdates()
       if (!result?.isUpdateAvailable) return
       if (!isDeepStrictEqual(result.updateInfo, signedInfo))
