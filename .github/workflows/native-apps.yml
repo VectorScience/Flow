@@ -172,7 +172,10 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           cp "$apk" native/android/FlowReader-android.apk
       - name: Verify the bundled offline reader
-        run: unzip -t native/android/FlowReader-android*.apk 'assets/_next/static/pdfjs/*/build/pdf.worker.min.mjs' 'assets/_next/static/pdfjs/*/legacy/build/pdf.worker.min.mjs' 'assets/_next/static/chunks/pages/_app-*.js'
+        run: |
+          for pattern in 'assets/_next/static/pdfjs/*/build/pdf.worker.min.mjs' 'assets/_next/static/pdfjs/*/legacy/build/pdf.worker.min.mjs' 'assets/_next/static/chunks/pages/_app-*.js'; do
+            unzip -t native/android/FlowReader-android*.apk "$pattern"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: android
