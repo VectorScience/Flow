@@ -16,14 +16,14 @@ import { useCloudMessages } from '../cloudMessages'
 import { ReaderGridView, Button, TextField, DropZone } from '../components'
 import { useCloud } from '../components/CloudLibrary'
 import { BookRecord, CoverRecord, db } from '../db'
-import { fetchBook, handleFiles } from '../file'
+import { fetchBook, handleFiles, keepLocalOriginal } from '../file'
 import {
   useDisablePinchZooming,
   useLibrary,
   useMobile,
   useTranslation,
 } from '../hooks'
-import { removeBooks } from '../library'
+import { getCloudBookFile, removeBooks, setFileSync } from '../library'
 import { reader, useReaderSnapshot } from '../models'
 import { lock } from '../styles'
 import { pack } from '../sync'
@@ -106,6 +106,24 @@ const Library: React.FC = () => {
   const messages = useCloudMessages()
   const { account, status } = useCloud()
   const [error, setError] = useState('')
+  const [savingFiles, setSavingFiles] = useState(false)
+  const localFiles = useLiveQuery(
+    () => db?.files.toCollection().primaryKeys() ?? [],
+  )
+  const cloudFiles = useLiveQuery(async () => {
+    const library = db
+    if (!library?.owner || !books) return new Map<string, boolean>()
+    return library.transaction('r', library.records, async () => {
+      const originals = new Map<string, boolean>()
+      for (const book of books) {
+        if (await getCloudBookFile(library, book.id)) {
+          const change = await library.records.get(`file/${book.id}`)
+          originals.set(book.id, Boolean(change?.pending))
+        }
+      }
+      return originals
+    })
+  }, [account?.id, books])
 
   useEffect(() => {
     if (!select) reset()
@@ -115,6 +133,31 @@ const Library: React.FC = () => {
   if (!books) return null
 
   const allSelected = selectedBookIds.size === books.length
+  const localIds = new Set(localFiles)
+  const uploadIds = [...selectedBookIds].filter(
+    (id) => localIds.has(id) && !cloudFiles?.has(id),
+  )
+  const removeCloudIds = [...selectedBookIds].filter((id) =>
+    cloudFiles?.has(id),
+  )
+
+  async function changeFileSync(ids: string[], enabled: boolean) {
+    const library = db
+    if (!library?.owner) return
+    setError('')
+    setSavingFiles(true)
+    try {
+      if (!enabled) {
+        for (const id of ids) await keepLocalOriginal(library, id)
+      }
+      await setFileSync(library, ids, enabled)
+      toggleSelect()
+    } catch {
+      setError(messages.libraryError)
+    } finally {
+      setSavingFiles(false)
+    }
+  }
 
   return (
     <DropZone
@@ -165,8 +208,8 @@ const Library: React.FC = () => {
             ]}
           />
         </div>
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-x-2">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap gap-2">
             {books.length ? (
               <Button variant="secondary" onClick={toggleSelect}>
                 {t(select ? 'cancel' : 'select')}
@@ -199,19 +242,42 @@ const Library: React.FC = () => {
               ))}
           </div>
 
-          <div className="space-x-2">
+          <div className="flex flex-wrap gap-2">
             {select ? (
-              <Button
-                onClick={() => {
-                  const library = db
-                  if (!library) return
-                  removeBooks(library, [...selectedBookIds])
-                    .then(() => toggleSelect())
-                    .catch(() => setError(messages.libraryError))
-                }}
-              >
-                {t('delete')}
-              </Button>
+              <>
+                {account && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      disabled={savingFiles || !cloudFiles || !uploadIds.length}
+                      onClick={() => changeFileSync(uploadIds, true)}
+                    >
+                      {messages.uploadOriginal}
+                    </Button>
+                    {removeCloudIds.length > 0 && (
+                      <Button
+                        variant="secondary"
+                        disabled={savingFiles}
+                        onClick={() => changeFileSync(removeCloudIds, false)}
+                      >
+                        {messages.keepOriginalLocal}
+                      </Button>
+                    )}
+                  </>
+                )}
+                <Button
+                  disabled={savingFiles || !selectedBookIds.size}
+                  onClick={() => {
+                    const library = db
+                    if (!library) return
+                    removeBooks(library, [...selectedBookIds])
+                      .then(() => toggleSelect())
+                      .catch(() => setError(messages.libraryError))
+                  }}
+                >
+                  {t('delete')}
+                </Button>
+              </>
             ) : (
               <>
                 <Button
@@ -262,6 +328,17 @@ const Library: React.FC = () => {
               select={select}
               selected={has(book.id)}
               toggle={toggle}
+              fileStatus={
+                account && localFiles && cloudFiles
+                  ? cloudFiles.get(book.id)
+                    ? messages.originalPending
+                    : cloudFiles.has(book.id)
+                    ? messages.originalInCloud
+                    : localIds.has(book.id)
+                    ? messages.originalLocal
+                    : messages.originalNeeded
+                  : undefined
+              }
             />
           ))}
         </ul>
@@ -275,6 +352,7 @@ interface BookProps {
   covers?: CoverRecord[]
   select?: boolean
   selected?: boolean
+  fileStatus?: string
   toggle: (id: string) => void
 }
 const Book: React.FC<BookProps> = ({
@@ -282,6 +360,7 @@ const Book: React.FC<BookProps> = ({
   covers,
   select,
   selected,
+  fileStatus,
   toggle,
 }) => {
   const router = useRouter()
@@ -335,6 +414,9 @@ const Book: React.FC<BookProps> = ({
       >
         {book.name}
       </div>
+      {fileStatus && (
+        <span className="text-on-surface-variant text-xs">{fileStatus}</span>
+      )}
     </div>
   )
 }

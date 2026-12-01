@@ -12,7 +12,7 @@ import Section from '@flow/epubjs/types/section'
 import { AnnotationColor, AnnotationType } from '../annotation'
 import { getBookFile } from '../cloud'
 import { BookRecord, db } from '../db'
-import { fileToEpub } from '../file'
+import { attachBookFile, fileToEpub, MissingBookFileError } from '../file'
 import { updateBook } from '../library'
 import { defaultStyle } from '../styles'
 
@@ -380,10 +380,14 @@ export class BookTab extends BaseTab {
 
   private _el?: HTMLDivElement
   onRender?: () => void
+  async attachFile(file: File) {
+    if (this.library) await attachBookFile(this.library, this.book, file)
+  }
+
   async render(el: HTMLDivElement) {
     if (el === this._el) return
     const file = this.library && (await getBookFile(this.library, this.book.id))
-    if (!file) throw new Error('Book file is unavailable')
+    if (!file) throw new MissingBookFileError()
 
     const epub = await fileToEpub(file)
     await epub.ready

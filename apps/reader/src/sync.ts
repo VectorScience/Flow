@@ -3,10 +3,12 @@ import JSZip from 'jszip'
 
 import { getBookFile } from './cloud'
 import { BookRecord, CoverRecord, db, DB, localDb } from './db'
+import { fingerprintFile } from './file'
 import {
   libraryWrite,
   readLocalBooks,
   recordChange,
+  rememberFingerprint,
   storeBook,
 } from './library'
 
@@ -14,6 +16,7 @@ interface SerializedBooks {
   version: number
   dbVersion: number
   books: BookRecord[]
+  missingFiles?: string[]
 }
 
 const dataFilename = 'data.json'
@@ -25,17 +28,23 @@ export async function pack() {
   const zip = new JSZip()
   const books = entries.map(({ book }) => book)
   const covers = entries.map(({ book, cover }) => ({ id: book.id, cover }))
-  zip.file(
-    dataFilename,
-    JSON.stringify({ version: 2, dbVersion: library.verno, books }),
-  )
+  const missingFiles: string[] = []
   zip.file('covers.json', JSON.stringify(covers))
 
   for (const entry of entries) {
     const file = entry.file ?? (await getBookFile(library, entry.book.id))
-    if (!file) throw new Error(`Missing file: ${entry.book.name}`)
-    zip.file(`book-files/${entry.book.id}.epub`, file)
+    if (file) zip.file(`book-files/${entry.book.id}.epub`, file)
+    else missingFiles.push(entry.book.id)
   }
+  zip.file(
+    dataFilename,
+    JSON.stringify({
+      version: 3,
+      dbVersion: library.verno,
+      books,
+      missingFiles,
+    }),
+  )
 
   const date = new Intl.DateTimeFormat('fr-CA').format().replaceAll('-', '')
   saveAs(await zip.generateAsync({ type: 'blob' }), `flow_backup_${date}.zip`)
@@ -48,33 +57,64 @@ export async function unpack(file: File, library = db) {
   const coversJSON = zip.file('covers.json')
   if (!booksJSON || !coversJSON) throw new Error('Invalid Flow backup')
 
-  const { version, books } = JSON.parse(
+  const { version, books, missingFiles } = JSON.parse(
     await booksJSON.async('text'),
   ) as SerializedBooks
   const covers = JSON.parse(await coversJSON.async('text')) as CoverRecord[]
-  const entries = await Promise.all(
-    books.map(async (book) => {
-      const path =
-        version >= 2 ? `book-files/${book.id}.epub` : `files/${book.name}`
-      const entry = zip.file(path)
-      if (!entry) throw new Error(`Missing file: ${book.name}`)
-      const data = await entry.async('blob')
-      return {
-        book,
-        file: new File([data], book.name, { type: 'application/epub+zip' }),
-        cover: covers.find((item) => item.id === book.id)?.cover ?? null,
-      }
-    }),
-  )
+  const entries: { book: BookRecord; file?: File; cover: string | null }[] = []
+  for (const book of books) {
+    const path =
+      version >= 2 ? `book-files/${book.id}.epub` : `files/${book.name}`
+    const entry = zip.file(path)
+    if (!entry && (version < 3 || !missingFiles?.includes(book.id))) {
+      throw new Error(`Missing file: ${book.name}`)
+    }
+    const data = await entry?.async('blob')
+    const fingerprint = data ? await fingerprintFile(data) : book.fingerprint
+    if (book.fingerprint && book.fingerprint !== fingerprint) {
+      throw new Error(`Invalid original: ${book.name}`)
+    }
+    entries.push({
+      book: { ...book, fingerprint },
+      file: data
+        ? new File([data], book.name, { type: 'application/epub+zip' })
+        : undefined,
+      cover: covers.find((item) => item.id === book.id)?.cover ?? null,
+    })
+  }
   await libraryWrite(library, async () => {
-    for (const entry of entries)
-      await storeBook(library, entry.book, entry.file, entry.cover)
+    for (const { book, file, cover } of entries) {
+      const matching = book.fingerprint
+        ? await library.books
+            .where('fingerprint')
+            .equals(book.fingerprint)
+            .first()
+        : undefined
+      const sameId = await library.books.get(book.id)
+      if (
+        sameId?.fingerprint &&
+        book.fingerprint &&
+        sameId.fingerprint !== book.fingerprint
+      ) {
+        throw new Error(`Different original: ${book.name}`)
+      }
+      const id = matching?.id ?? book.id
+      const annotations = (book.annotations ?? []).map((annotation) => ({
+        ...annotation,
+        bookId: id,
+      }))
+      await storeBook(library, { ...book, id, annotations }, file, cover)
+    }
   })
 }
 
 export async function copyLocalLibrary(library: DB) {
   if (!localDb || !library.owner) return
   const entries = await readLocalBooks(localDb)
+  for (const entry of entries) {
+    if (entry.file && !entry.book.fingerprint)
+      entry.book.fingerprint = await fingerprintFile(entry.file)
+  }
   const preferences = await localDb.records.toArray()
   for (const name of ['settings', 'literal-color-scheme']) {
     const key = `setting/${name}`
@@ -97,7 +137,26 @@ export async function copyLocalLibrary(library: DB) {
   }
   await libraryWrite(library, async () => {
     for (const { book, file, cover } of entries) {
-      if (file && !(await library.records.get(`book/${book.id}`))) {
+      if (!file) continue
+      const byFingerprint = book.fingerprint
+        ? await library.books
+            .where('fingerprint')
+            .equals(book.fingerprint)
+            .first()
+        : undefined
+      const matching = byFingerprint ?? (await library.books.get(book.id))
+      if (
+        matching &&
+        (!matching.fingerprint || matching.fingerprint === book.fingerprint)
+      ) {
+        if (!(await library.files.get(matching.id))) {
+          await library.files.put({ id: matching.id, file })
+          if (cover) await library.covers.put({ id: matching.id, cover })
+        }
+        if (!matching.fingerprint && book.fingerprint) {
+          await rememberFingerprint(library, matching.id, book.fingerprint)
+        }
+      } else if (!matching && !(await library.records.get(`book/${book.id}`))) {
         await storeBook(library, book, file, cover)
       }
     }

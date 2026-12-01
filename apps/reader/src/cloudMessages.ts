@@ -7,7 +7,7 @@ const en = {
   sent: 'Check your email for the sign-in link.',
   signOut: 'Sign out',
   copyLocal: 'Copy this device’s local library to my account',
-  copied: 'Local library copied. Flow will upload it in the background.',
+  copied: 'Library copied. Reading data will sync in the background.',
   retry: 'Sync now',
   pending: 'Waiting to sync',
   syncing: 'Syncing your library…',
@@ -19,6 +19,15 @@ const en = {
   opening: 'Opening book…',
   fileError: 'Could not open the book. Reconnect and try again.',
   tryAgain: 'Try again',
+  uploadOriginal: 'Upload original',
+  keepOriginalLocal: 'Remove cloud copy',
+  originalPending: 'Original waiting to upload',
+  originalInCloud: 'Original in cloud',
+  originalLocal: 'Original on this device',
+  originalNeeded: 'Original needed',
+  missingOriginal: 'The original EPUB is needed on this device.',
+  chooseOriginal: 'Choose the original EPUB',
+  wrongOriginal: 'Could not attach this EPUB. Choose the same edition.',
 }
 
 const zh: typeof en = {
@@ -28,7 +37,7 @@ const zh: typeof en = {
   sent: '请打开邮件里的链接登录。',
   signOut: '退出登录',
   copyLocal: '把这台设备的本地书库复制到我的账号',
-  copied: '本地书库已复制。Flow 会在后台上传。',
+  copied: '书库已复制，阅读数据会在后台同步。',
   retry: '立即同步',
   pending: '等待同步',
   syncing: '正在同步书库…',
@@ -40,6 +49,15 @@ const zh: typeof en = {
   opening: '正在打开书籍…',
   fileError: '无法打开这本书。请联网后重试。',
   tryAgain: '重试',
+  uploadOriginal: '上传原件',
+  keepOriginalLocal: '移除云端原件',
+  originalPending: '原件待上传',
+  originalInCloud: '原件已上云',
+  originalLocal: '原件在本机',
+  originalNeeded: '需要原件',
+  missingOriginal: '请在这台设备上选择这本书的 EPUB 原件。',
+  chooseOriginal: '选择 EPUB 原件',
+  wrongOriginal: '无法关联这本 EPUB，请选择同一版本的原件。',
 }
 
 const ja: typeof en = {
@@ -49,7 +67,7 @@ const ja: typeof en = {
   sent: 'メールに届いたリンクを開いてログインしてください。',
   signOut: 'ログアウト',
   copyLocal: 'この端末の本棚をアカウントにコピー',
-  copied: '本棚をコピーしました。バックグラウンドでアップロードします。',
+  copied: '本棚をコピーしました。読書データはバックグラウンドで同期します。',
   retry: '今すぐ同期',
   pending: '同期待ち',
   syncing: '本棚を同期しています…',
@@ -61,6 +79,15 @@ const ja: typeof en = {
   opening: '本を開いています…',
   fileError: '本を開けませんでした。接続を確認して、もう一度お試しください。',
   tryAgain: '再試行',
+  uploadOriginal: '原本をアップロード',
+  keepOriginalLocal: 'クラウドの原本を削除',
+  originalPending: '原本のアップロード待ち',
+  originalInCloud: '原本はクラウドに保存済み',
+  originalLocal: '原本はこの端末に保存済み',
+  originalNeeded: '原本が必要です',
+  missingOriginal: 'この端末で元の EPUB ファイルを選択してください。',
+  chooseOriginal: '元の EPUB を選択',
+  wrongOriginal: 'EPUB を関連付けられませんでした。同じ版を選択してください。',
 }
 
 const de: typeof en = {
@@ -72,7 +99,7 @@ const de: typeof en = {
   signOut: 'Abmelden',
   copyLocal: 'Lokale Bibliothek in mein Konto kopieren',
   copied:
-    'Die lokale Bibliothek wurde kopiert und wird im Hintergrund hochgeladen.',
+    'Die Bibliothek wurde kopiert. Lesedaten werden im Hintergrund synchronisiert.',
   retry: 'Jetzt synchronisieren',
   pending: 'Wartet auf Synchronisierung',
   syncing: 'Bibliothek wird synchronisiert…',
@@ -87,6 +114,16 @@ const de: typeof en = {
   fileError:
     'Das Buch konnte nicht geöffnet werden. Stelle die Verbindung wieder her und versuche es erneut.',
   tryAgain: 'Erneut versuchen',
+  uploadOriginal: 'Original hochladen',
+  keepOriginalLocal: 'Cloud-Kopie entfernen',
+  originalPending: 'Original wartet auf Upload',
+  originalInCloud: 'Original in der Cloud',
+  originalLocal: 'Original auf diesem Gerät',
+  originalNeeded: 'Original erforderlich',
+  missingOriginal: 'Wähle auf diesem Gerät die ursprüngliche EPUB-Datei aus.',
+  chooseOriginal: 'Ursprüngliche EPUB-Datei wählen',
+  wrongOriginal:
+    'Die EPUB-Datei konnte nicht zugeordnet werden. Wähle dieselbe Ausgabe.',
 }
 
 const messages: Record<string, typeof en> = {

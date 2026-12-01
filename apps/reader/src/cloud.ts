@@ -4,7 +4,9 @@ import { Upload } from 'tus-js-client'
 
 import { DB, SyncRecord } from './db'
 import {
-  BookDetails,
+  bookDetails,
+  CloudBookFile,
+  getCloudBookFile,
   libraryWrite,
   materializeBook,
   mergeRemoteRecords,
@@ -79,6 +81,7 @@ async function uploadFile(
         bucketName: bucket,
         objectName: path,
         contentType: 'application/epub+zip',
+        cacheControl: '0',
       },
       fingerprint: async () => `flow:${cloudProject}:${path}`,
       chunkSize: 6 * 1024 * 1024,
@@ -101,42 +104,38 @@ async function uploadFile(
 export async function getBookFile(library: DB, id: string) {
   const local = await library.files.get(id)
   if (local || !cloud || !library.owner) return local?.file
-  const details = (await library.records.get(`book/${id}`))?.value as
-    | BookDetails
-    | null
-    | undefined
-  if (!details) return
+  const book = await library.books.get(id)
+  const original = await getCloudBookFile(library, id)
+  if (!book || !original) return
 
   const { data, error } = await cloud.storage
     .from(bucket)
-    .download(objectPath(library, id, details.asset))
+    .download(objectPath(library, id, original.asset))
   if (error) throw error
-  const file = new File([data], details.book.name, {
+  const file = new File([data], book.name, {
     type: 'application/epub+zip',
   })
   return libraryWrite(library, async () => {
-    const current = (await library.records.get(`book/${id}`))?.value as
-      | BookDetails
-      | null
-      | undefined
-    if (current?.asset !== details.asset) return
-    await library.files.put({ id, file, asset: details.asset })
+    const current = await getCloudBookFile(library, id)
+    if (!(await library.books.get(id)) || current?.asset !== original.asset)
+      return
+    const attached = await library.files.get(id)
+    if (attached) return attached.file
+    await library.files.put({ id, file })
     return file
   })
 }
 
 async function pushRecord(library: DB, item: SyncRecord) {
   if (!cloud || !library.owner) return
-  const isBook = item.key.startsWith('book/')
-  const details = isBook ? (item.value as BookDetails | null) : null
-  if (details) {
+  const latest = await library.records.get(item.key)
+  if (!latest?.pending || latest.mutation !== item.mutation) return
+  const isFile = item.key.startsWith('file/')
+  const original = isFile ? (item.value as CloudBookFile | null) : null
+  if (original) {
     const file = await library.files.get(item.bookId)
-    if (file?.asset !== details.asset) {
-      const latest = await library.records.get(item.key)
-      if (latest?.mutation !== item.mutation) return
-      throw new Error('Book file is unavailable')
-    }
-    await uploadFile(library, item.bookId, details.asset, file.file)
+    if (!file) throw new Error('Book file is unavailable')
+    await uploadFile(library, item.bookId, original.asset, file.file)
   }
 
   const { data, error } = await cloud
@@ -153,15 +152,23 @@ async function pushRecord(library: DB, item: SyncRecord) {
   const remote = fromCloud(data as CloudRecord)
 
   const won = remote.mutation === item.mutation
-  const unusedAsset = won ? item.removedAsset : details?.asset
-  if (unusedAsset) {
-    const savedAsset = (remote.value as BookDetails | null)?.asset
-    if (unusedAsset !== savedAsset) {
-      const { error } = await cloud.storage
-        .from(bucket)
-        .remove([objectPath(library, item.bookId, unusedAsset)])
-      if (error) throw error
-    }
+  const savedAsset = isFile
+    ? (remote.value as CloudBookFile | null)?.asset
+    : bookDetails(remote)?.asset
+  const unusedAssets = [
+    ...(item.removedAssets ?? []),
+    ...(item.removedAsset ? [item.removedAsset] : []),
+    ...(!won && original ? [original.asset] : []),
+  ].filter((asset) => asset !== savedAsset)
+  if (unusedAssets.length) {
+    const { error } = await cloud.storage
+      .from(bucket)
+      .remove(
+        [...new Set(unusedAssets)].map((asset) =>
+          objectPath(library, item.bookId, asset),
+        ),
+      )
+    if (error) throw error
   }
 
   await libraryWrite(library, async () => {
@@ -221,7 +228,10 @@ export function startCloudSync(
     try {
       const pending = await library.records.where('pending').equals(1).toArray()
       let error: unknown
-      for (const item of pending) {
+      for (const item of [
+        ...pending.filter((record) => !record.key.startsWith('file/')),
+        ...pending.filter((record) => record.key.startsWith('file/')),
+      ]) {
         if (stopped) return
         try {
           await pushRecord(library, item)

@@ -19,7 +19,7 @@ pnpm --filter @flow/reader dev
 
 运行自己的实例时，将 `apps/reader/.env.local.example` 复制为同目录下的 `.env.local`，填入你自己的 Supabase 项目 URL 和可发布密钥。在该项目中启用电子邮件登录，并将阅读器地址加入允许的身份验证重定向地址。
 
-登录同一个账号后，可以在不同设备上使用同一书架，并接着上次的位置阅读。
+登录同一个账号后，书架、阅读进度和标注可在设备间同步。书籍原件由你决定是否上传。在书架选择文件并点击「上传原件」后，另一台设备可以下载并打开同一份文件。
 
 在托管平台或 Docker 构建环境中，将真实项目引用放在部署平台的 `FLOW_SUPABASE_PROJECT_REF` 中，并配置同一项目的 `NEXT_PUBLIC_SUPABASE_URL` 和 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`。这些值由构建环境提供。数据库管理命令仍使用本地配置。
 
@@ -55,4 +55,4 @@ pnpm supabase:push-preview
 
 ## 许可证
 
-本项目基于 Flow 的源码。2026 年 12 月 1 日更新了阅读体验、导航和账号同步。本项目沿用 [AGPL-3.0](LICENSE)。内置的 epub.js 保留其 [BSD-2-Clause 许可证](packages/epubjs/license)。
+本项目基于 Flow 的源码。2026 年 12 月 1 日更新了阅读体验与导航，并加入了可单独选择是否上传书籍原件的账号同步。本项目沿用 [AGPL-3.0](LICENSE)。内置的 epub.js 保留其 [BSD-2-Clause 许可证](packages/epubjs/license)。

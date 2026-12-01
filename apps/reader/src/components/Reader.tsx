@@ -19,7 +19,7 @@ import { navbarState } from '@flow/reader/state'
 
 import { useCloudMessages } from '../cloudMessages'
 import { db } from '../db'
-import { handleFiles } from '../file'
+import { handleFiles, MissingBookFileError } from '../file'
 import {
   hasSelection,
   useBackground,
@@ -248,11 +248,21 @@ function BookPane({ tab, onMouseDown }: BookPaneProps) {
   }, [applyCustomStyle, tab])
 
   const messages = useCloudMessages()
-  const [openFailed, setOpenFailed] = useState(false)
+  const [openError, setOpenError] = useState<
+    'missingOriginal' | 'fileError' | 'wrongOriginal'
+  >()
   const openBook = useCallback(() => {
     if (!ref.current) return
-    setOpenFailed(false)
-    tab.render(ref.current).catch(() => setOpenFailed(true))
+    setOpenError(undefined)
+    tab
+      .render(ref.current)
+      .catch((error) =>
+        setOpenError(
+          error instanceof MissingBookFileError
+            ? 'missingOriginal'
+            : 'fileError',
+        ),
+      )
   }, [tab])
 
   useEffect(openBook, [openBook])
@@ -416,12 +426,38 @@ function BookPane({ tab, onMouseDown }: BookPaneProps) {
             background,
           )}
         >
-          {openFailed ? (
+          {openError ? (
             <div className="space-y-2 p-4" role="alert">
-              <p>{messages.fileError}</p>
-              <button type="button" className="underline" onClick={openBook}>
-                {messages.tryAgain}
-              </button>
+              <p>{messages[openError]}</p>
+              <div className="flex gap-4">
+                <label className="inline-flex min-h-[48px] cursor-pointer items-center px-2 underline focus-within:ring-2">
+                  {messages.chooseOriginal}
+                  <input
+                    type="file"
+                    accept=".epub,application/epub+zip"
+                    aria-invalid={openError === 'wrongOriginal' || undefined}
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file)
+                        tab
+                          .attachFile(file)
+                          .then(openBook)
+                          .catch(() => setOpenError('wrongOriginal'))
+                    }}
+                  />
+                </label>
+                {openError === 'fileError' && (
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={openBook}
+                  >
+                    {messages.tryAgain}
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <p className="p-4" role="status">

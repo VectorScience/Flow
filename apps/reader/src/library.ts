@@ -9,7 +9,23 @@ export interface BookDetails {
     'annotations' | 'definitions' | 'cfi' | 'percentage' | 'configuration'
   >
   cover: string | null
+  asset?: string
+}
+
+export interface CloudBookFile {
   asset: string
+  cover?: string | null
+}
+
+export function bookDetails(record?: SyncRecord) {
+  return record?.value as BookDetails | null | undefined
+}
+
+export async function getCloudBookFile(library: DB, id: string) {
+  const record = await library.records.get(`file/${id}`)
+  if (record) return record.value as CloudBookFile | null
+  const details = bookDetails(await library.records.get(`book/${id}`))
+  return details?.asset ? { asset: details.asset, cover: details.cover } : null
 }
 
 export function libraryWrite<T>(library: DB, write: () => Promise<T>) {
@@ -38,14 +54,22 @@ export async function recordChange(
     stamp: Math.max(Date.now(), (previous?.stamp ?? 0) + 1),
     mutation: uuid(),
     pending: library.owner ? 1 : 0,
-    removedAsset,
+    removedAssets: [
+      ...new Set([
+        ...(previous?.pending ? previous.removedAssets ?? [] : []),
+        ...(previous?.pending && previous.removedAsset
+          ? [previous.removedAsset]
+          : []),
+        ...(removedAsset ? [removedAsset] : []),
+      ]),
+    ],
   })
 }
 
 export async function storeBook(
   library: DB,
   book: BookRecord,
-  file: File,
+  file: File | undefined,
   cover: string | null,
 ) {
   const {
@@ -57,33 +81,41 @@ export async function storeBook(
     ...details
   } = book
   const id = book.id
-  const asset = uuid()
   await libraryWrite(library, async () => {
     const previous = await library.books.get(id)
     const previousDetails = await library.records.get(`book/${id}`)
-    await library.files.put({ id, file, asset })
-    await library.covers.put({ id, cover })
+    if (file) await library.files.put({ id, file })
+    if (cover !== null || !(await library.covers.get(id))) {
+      await library.covers.put({ id, cover })
+    }
     await library.books.put({ ...book, annotations, definitions })
     if (!library.owner) return
 
-    await recordChange(
-      library,
-      `book/${id}`,
-      id,
-      { book: details, cover, asset },
-      (previousDetails?.value as BookDetails | null)?.asset,
-    )
-    await recordChange(library, `progress/${id}`, id, {
-      cfi,
-      percentage,
-      updatedAt: book.updatedAt,
+    const existing = bookDetails(previousDetails)
+    await recordChange(library, `book/${id}`, id, {
+      ...existing,
+      book: details,
+      cover: existing?.cover ?? null,
     })
-    await recordChange(
-      library,
-      `configuration/${id}`,
-      id,
-      configuration ?? null,
-    )
+    if (
+      cfi !== undefined ||
+      percentage !== undefined ||
+      previous?.cfi !== undefined
+    ) {
+      await recordChange(library, `progress/${id}`, id, {
+        cfi,
+        percentage,
+        updatedAt: book.updatedAt,
+      })
+    }
+    if (configuration || previous?.configuration) {
+      await recordChange(
+        library,
+        `configuration/${id}`,
+        id,
+        configuration ?? null,
+      )
+    }
     await recordList(
       library,
       id,
@@ -103,19 +135,60 @@ export async function storeBook(
   })
 }
 
+export async function rememberFingerprint(
+  library: DB,
+  id: string,
+  fingerprint: string,
+) {
+  await library.books.update(id, { fingerprint })
+  const details = bookDetails(await library.records.get(`book/${id}`))
+  if (details && details.book.fingerprint !== fingerprint) {
+    await recordChange(library, `book/${id}`, id, {
+      ...details,
+      book: { ...details.book, fingerprint },
+    })
+  }
+}
+
+export async function setFileSync(
+  library: DB,
+  ids: string[],
+  enabled: boolean,
+) {
+  if (!library.owner) return
+  await libraryWrite(library, async () => {
+    for (const id of ids) {
+      if (!(await library.books.get(id))) continue
+      const current = await getCloudBookFile(library, id)
+      if (enabled) {
+        if (current) continue
+        if (!(await library.files.get(id)))
+          throw new Error('Book file is unavailable')
+        const cover = (await library.covers.get(id))?.cover
+        await recordChange(library, `file/${id}`, id, { asset: uuid(), cover })
+      } else if (current) {
+        if (!(await library.files.get(id)))
+          throw new Error('Book file is unavailable')
+        await recordChange(library, `file/${id}`, id, null, current.asset)
+      }
+    }
+  })
+}
+
 export async function removeBooks(library: DB, ids: string[]) {
   await libraryWrite(library, async () => {
     for (const id of ids) {
       if (library.owner) {
-        const current = await library.records.get(`book/${id}`)
-        const details = current?.value as BookDetails | null | undefined
-        await recordChange(library, `book/${id}`, id, null, details?.asset)
+        const file = await getCloudBookFile(library, id)
+        if (file)
+          await recordChange(library, `file/${id}`, id, null, file.asset)
+        await recordChange(library, `book/${id}`, id, null)
         const related = await library.records
           .where('bookId')
           .equals(id)
           .toArray()
         for (const item of related) {
-          if (item.key !== `book/${id}`)
+          if (item.key !== `book/${id}` && item.key !== `file/${id}`)
             await recordChange(library, item.key, id, null)
         }
       }
@@ -242,10 +315,9 @@ export async function mergeRemoteRecords(library: DB, remote: SyncRecord[]) {
 
 export async function materializeBook(library: DB, id: string) {
   const records = await library.records.where('bookId').equals(id).toArray()
-  const details = records.find((item) => item.key === `book/${id}`)?.value as
-    | BookDetails
-    | null
-    | undefined
+  const bookRecord = records.find((item) => item.key === `book/${id}`)
+  if (!bookRecord) return
+  const details = bookDetails(bookRecord)
   if (!details) {
     await library.books.delete(id)
     await library.covers.delete(id)
@@ -273,9 +345,12 @@ export async function materializeBook(library: DB, id: string) {
     definitions: values<string>('definition'),
     configuration: configuration ?? undefined,
   })
-  await library.covers.put({ id, cover: details.cover })
-  const file = await library.files.get(id)
-  if (file && file.asset !== details.asset) await library.files.delete(id)
+  if (!(await library.covers.get(id))?.cover) {
+    const fileRecord = records.find((item) => item.key === `file/${id}`)
+    const cover =
+      (fileRecord?.value as CloudBookFile | null)?.cover ?? details.cover
+    if (cover) await library.covers.put({ id, cover })
+  }
 }
 
 export function readLocalBooks(library: DB) {

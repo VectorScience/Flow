@@ -10,7 +10,6 @@ import { TypographyConfiguration } from './state'
 export interface FileRecord {
   id: string
   file: File
-  asset?: string
 }
 
 export interface SyncRecord {
@@ -21,6 +20,7 @@ export interface SyncRecord {
   mutation: string
   pending: 0 | 1
   removedAsset?: string
+  removedAssets?: string[]
 }
 
 export interface CoverRecord {
@@ -29,8 +29,8 @@ export interface CoverRecord {
 }
 
 export interface BookRecord {
-  // TODO: use file hash as id
   id: string
+  fingerprint?: string
   name: string
   size: number
   metadata: PackagingMetadataObject
@@ -55,6 +55,27 @@ export class DB extends Dexie {
 
   constructor(name: string, readonly owner?: string) {
     super(name)
+
+    this.version(7)
+      .stores({ books: 'id, name, fingerprint' })
+      .upgrade((transaction) =>
+        transaction
+          .table<SyncRecord, string>('records')
+          .where('pending')
+          .equals(1)
+          .filter(
+            (record) => record.key.startsWith('book/') && record.value !== null,
+          )
+          .modify((record) => {
+            const details = record.value as {
+              asset?: string
+              cover: string | null
+            }
+            details.asset = record.removedAsset
+            details.cover = null
+            delete record.removedAsset
+          }),
+      )
 
     this.version(6).stores({ records: 'key, bookId, pending' })
 
