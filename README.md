@@ -1,6 +1,14 @@
 # Flow Reader
 
-Flow Reader 是一款在浏览器中使用的电子书阅读器。把 EPUB 导入书架后，你可以在多标签页中阅读，搜索书内文字，给段落加高亮和笔记，并调整字体、字号和主题。重新打开一本书时，Flow 会回到你上次阅读的位置。
+Flow Reader 是一款在浏览器中使用的多格式电子书阅读器。你可以把 EPUB 和 PDF 放进同一个书架，在多个标签页中阅读，重新打开时接着上次的位置读。
+
+## 支持的格式
+
+**EPUB** 支持书内搜索、高亮和笔记，也可以调整字体、字号和主题。
+
+**PDF** 保留原始版式，可以翻页和缩放。有可选文字的 PDF 支持书内搜索、高亮和笔记。纯图片扫描版可以逐页阅读。
+
+后续可考虑加入 MOBI、AZW3、FB2 和 CBZ。
 
 ## 在本机运行
 
@@ -11,7 +19,7 @@ pnpm install
 pnpm --filter @flow/reader dev
 ```
 
-打开 [本机阅读器](http://localhost:7127)，从书架导入 EPUB，或将 EPUB 拖进窗口。书架的「导出」可以保存备份，随后可通过「导入」恢复。日常阅读和本机备份无需注册。
+打开 [本机阅读器](http://localhost:7127)，从书架导入 EPUB 或 PDF，也可以把文件拖进窗口。书架的「导出」可以保存备份，随后可通过「导入」恢复。日常阅读和本机备份无需注册。
 
 要同时运行阅读器和介绍网站，在仓库根目录执行 `pnpm dev`。介绍网站使用端口 7117。
 
@@ -19,7 +27,7 @@ pnpm --filter @flow/reader dev
 
 运行自己的实例时，将 `apps/reader/.env.local.example` 复制为同目录下的 `.env.local`，填入你自己的 Supabase 项目 URL 和可发布密钥。在该项目中启用电子邮件登录，并将阅读器地址加入允许的身份验证重定向地址。
 
-登录同一个账号后，书架、阅读进度和标注可在设备间同步。书籍原件由你决定是否上传。在书架选择文件并点击「上传原件」后，另一台设备可以下载并打开同一份文件。
+登录同一个账号后，EPUB 和 PDF 的书架记录、阅读进度和标注都可在设备间同步。书籍原件由你决定是否上传。在书架选择文件并点击「上传原件」后，另一台设备可以下载并打开同一份文件。
 
 在托管平台或 Docker 构建环境中，将真实项目引用放在部署平台的 `FLOW_SUPABASE_PROJECT_REF` 中，并配置同一项目的 `NEXT_PUBLIC_SUPABASE_URL` 和 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`。这些值由构建环境提供。数据库管理命令仍使用本地配置。
 
@@ -47,6 +55,7 @@ pnpm supabase:push-preview
 感谢 [pacexy](https://github.com/pacexy) 创建的 [Flow](https://github.com/pacexy/flow)，以及参与开发的贡献者。也感谢原项目使用的以下开源工具和服务。
 
 - [Epub.js](https://github.com/futurepress/epub.js/)
+- [PDF.js](https://mozilla.github.io/pdf.js/)
 - [React](https://github.com/facebook/react)
 - [Next.js](https://nextjs.org/)
 - [TypeScript](https://www.typescriptlang.org)
