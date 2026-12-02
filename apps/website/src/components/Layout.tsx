@@ -23,15 +23,15 @@ export const OpenApp: React.FC<ComponentProps<'a'>> = ({
 }) => {
   const { t } = useTranslation()
   return (
-    <Link
-      href={process.env.NEXT_PUBLIC_APP_URL!}
+    <a
+      href={process.env.NEXT_PUBLIC_APP_URL || '/read'}
       className={clsx(
         'typescale-title-medium select-none bg-black px-4 py-3 text-center text-white',
         className,
       )}
     >
       {children ?? t('open_app')}
-    </Link>
+    </a>
   )
 }
 

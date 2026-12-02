@@ -196,7 +196,8 @@ const Library: React.FC = () => {
                 Icon: MdOutlineShare,
                 onClick(el) {
                   if (el?.reportValidity()) {
-                    copy(`${window.location.origin}/?${SOURCE}=${el.value}`)
+                    const home = process.env.FLOW_READER_BASE_PATH || '/'
+                    copy(`${window.location.origin}${home}?${SOURCE}=${el.value}`)
                   }
                 },
               },

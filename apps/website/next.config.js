@@ -3,6 +3,7 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
 })
 const nextTranslate = require('next-translate')
 const withTM = require('next-transpile-modules')(['@flow/internal'])
+const readerOrigin = process.env.FLOW_READER_ORIGIN
 
 /**
  * @type {import('rehype-pretty-code').Options}
@@ -32,6 +33,18 @@ const opts = {
  **/
 const config = {
   pageExtensions: ['ts', 'tsx', 'mdx'],
+  async rewrites() {
+    if (!readerOrigin) return []
+
+    const origin = new URL(readerOrigin).origin
+    return [
+      {
+        source: '/read/:path*',
+        destination: `${origin}/read/:path*`,
+        locale: false,
+      },
+    ]
+  },
   pwa: {
     dest: 'public',
   },

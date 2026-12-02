@@ -1,5 +1,8 @@
 import { Html, Head, Main, NextScript } from 'next/document'
 
+const basePath = process.env.FLOW_READER_BASE_PATH || ''
+const icon = `${basePath}/icons/192.png`
+
 export default function Document() {
   return (
     // https://github.com/vercel/next.js/issues/10285
@@ -8,7 +11,7 @@ export default function Document() {
     <Html className="bg-default">
       <Head>
         <GoogleTagManager />
-        <link rel="icon" href="/icons/192.png"></link>
+        <link rel="icon" href={icon} />
         <PWA />
         <PreventFlash />
       </Head>
@@ -24,9 +27,12 @@ export default function Document() {
 function PWA() {
   return (
     <>
-      <link rel="manifest" href="/manifest.json" />
+      <link
+        rel="manifest"
+        href={basePath ? `${basePath}/api/manifest` : '/manifest.json'}
+      />
       <meta id="theme-color" name="theme-color" content={background.light} />
-      <link rel="apple-touch-icon" href="/icons/192.png" />
+      <link rel="apple-touch-icon" href={icon} />
     </>
   )
 }

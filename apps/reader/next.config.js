@@ -5,6 +5,7 @@ const pdfPackage = require.resolve('pdfjs-dist/package.json')
 const pdfRoot = path.dirname(pdfPackage)
 const pdfVersion = require(pdfPackage).version
 const isNative = process.env.FLOW_NATIVE === 'true'
+const readerBasePath = isNative ? '' : process.env.FLOW_READER_BASE_PATH || ''
 
 class PdfAssetsPlugin {
   apply(compiler) {
@@ -77,11 +78,24 @@ const config = {
   env: {
     PDFJS_VERSION: pdfVersion,
     FLOW_NATIVE: String(isNative),
+    FLOW_READER_BASE_PATH: readerBasePath,
     ...(isNative && {
       NEXT_PUBLIC_SENTRY_DSN: '',
       NEXT_PUBLIC_GTM_ID: '',
     }),
   },
+  ...(readerBasePath && {
+    basePath: readerBasePath,
+    async headers() {
+      return [
+        {
+          source: '/sw.js',
+          locale: false,
+          headers: [{ key: 'Service-Worker-Allowed', value: readerBasePath }],
+        },
+      ]
+    },
+  }),
   ...(isNative && { distDir: '.next-native' }),
   pageExtensions: ['ts', 'tsx'],
   webpack(config, { isServer }) {

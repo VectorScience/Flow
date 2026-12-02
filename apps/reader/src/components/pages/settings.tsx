@@ -216,7 +216,11 @@ const Synchronization: React.FC = () => {
               }
               const { error } = await cloud!.auth.signInWithOtp({
                 email,
-                options: { emailRedirectTo: window.location.origin + '/' },
+                options: {
+                  emailRedirectTo:
+                    window.location.origin +
+                    (process.env.FLOW_READER_BASE_PATH || '/'),
+                },
               })
               if (error) throw error
               setNotice(messages.sent)
