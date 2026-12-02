@@ -6,6 +6,7 @@ const pdfRoot = path.dirname(pdfPackage)
 const pdfVersion = require(pdfPackage).version
 const isNative = process.env.FLOW_NATIVE === 'true'
 const readerBasePath = isNative ? '' : process.env.FLOW_READER_BASE_PATH || ''
+const hostedWorker = '/_next/static/pwa/sw.js'
 
 class PdfAssetsPlugin {
   apply(compiler) {
@@ -42,6 +43,11 @@ const { withSentryConfig } = require('@sentry/nextjs')
 const withPWA = require('next-pwa')({
   dest: 'public',
   disable: isNative || process.env.NODE_ENV === 'development',
+  ...(readerBasePath && {
+    inlineWorkboxRuntime: true,
+    sw: hostedWorker,
+    swDest: path.join(__dirname, '.next/static/pwa/sw.js'),
+  }),
   runtimeCaching: [
     { urlPattern: /^https:\/\/[^/]+\.supabase\.co\//i, handler: 'NetworkOnly' },
     ...require('next-pwa/cache'),
@@ -89,9 +95,12 @@ const config = {
     async headers() {
       return [
         {
-          source: '/sw.js',
+          source: hostedWorker,
           locale: false,
-          headers: [{ key: 'Service-Worker-Allowed', value: readerBasePath }],
+          headers: [
+            { key: 'Service-Worker-Allowed', value: readerBasePath },
+            { key: 'Cache-Control', value: 'no-cache' },
+          ],
         },
       ]
     },
