@@ -12,6 +12,7 @@ import { localeNames } from '../../../locales'
 import { Button } from '../Button'
 import { useCloud } from '../CloudLibrary'
 import { Checkbox, Select } from '../Form'
+import { NativeRegistration } from '../NativeRegistration'
 import { Page } from '../Page'
 
 export const Settings: React.FC = () => {
@@ -86,6 +87,7 @@ const Synchronization: React.FC = () => {
   const t = useTranslation('settings.synchronization')
   const isNative = process.env.FLOW_NATIVE === 'true'
   const [passwordLogin, setPasswordLogin] = useState(isNative)
+  const [registering, setRegistering] = useState(false)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -185,6 +187,11 @@ const Synchronization: React.FC = () => {
             </form>
           )}
         </div>
+      ) : isNative && registering ? (
+        <NativeRegistration
+          auth={cloud.auth}
+          onBack={() => setRegistering(false)}
+        />
       ) : (
         <form
           className="space-y-2"
@@ -243,7 +250,20 @@ const Synchronization: React.FC = () => {
             {passwordLogin ? messages.passwordSignIn : messages.signIn}
           </Button>
           {isNative ? (
-            <p>{messages.passwordHelp}</p>
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setNotice('')
+                  setRegistering(true)
+                }}
+              >
+                {messages.createAccount}
+              </Button>
+              <p>{messages.passwordHelp}</p>
+            </>
           ) : (
             <Button
               type="button"
