@@ -218,8 +218,9 @@ const Synchronization: React.FC = () => {
                 email,
                 options: {
                   emailRedirectTo:
+                    process.env.NEXT_PUBLIC_AUTH_REDIRECT_URL ||
                     window.location.origin +
-                    (process.env.FLOW_READER_BASE_PATH || '/'),
+                      (process.env.FLOW_READER_BASE_PATH || '/'),
                 },
               })
               if (error) throw error
