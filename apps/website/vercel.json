@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/read",
+      "destination": "https://flow-reader-six.vercel.app/read"
+    },
+    {
+      "source": "/read/:path*",
+      "destination": "https://flow-reader-six.vercel.app/read/:path*"
+    }
+  ]
+}
