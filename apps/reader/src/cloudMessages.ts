@@ -2,6 +2,15 @@ import { useReaderLocale } from './hooks/useReaderLocale'
 
 const en = {
   unavailable: 'Cloud sync is unavailable in this version of Flow.',
+  updateTitle: 'App updates',
+  checkUpdates: 'Check for updates',
+  checkingUpdates: 'Checking for updates…',
+  updateCurrent: 'You’re up to date ({version}).',
+  updateDownloaded: 'Version {version} is ready. Restart Flow to install it.',
+  updateManual: 'Version {version} is available to download.',
+  updateError: 'Could not check or download the update. Try again.',
+  updateUnavailable: 'Updates are unavailable in this build.',
+  viewRelease: 'Open the download page',
   email: 'Email address',
   password: 'Password',
   passwordSignIn: 'Sign in',
@@ -51,6 +60,15 @@ const en = {
 
 const zh: typeof en = {
   unavailable: '当前版本的 Flow 尚未配置云同步。',
+  updateTitle: '应用更新',
+  checkUpdates: '检查更新',
+  checkingUpdates: '正在检查更新…',
+  updateCurrent: '当前已是最新版本（{version}）。',
+  updateDownloaded: '{version} 已下载，重启 Flow 即可安装。',
+  updateManual: '{version} 已发布，可手动下载安装。',
+  updateError: '检查或下载更新失败，请重试。',
+  updateUnavailable: '此版本无法检查更新。',
+  viewRelease: '打开下载页',
   email: '邮箱',
   password: '密码',
   passwordSignIn: '登录',
@@ -99,6 +117,17 @@ const zh: typeof en = {
 
 const ja: typeof en = {
   unavailable: 'このバージョンの Flow ではクラウド同期が設定されていません。',
+  updateTitle: 'アプリの更新',
+  checkUpdates: '更新を確認',
+  checkingUpdates: '更新を確認しています…',
+  updateCurrent: '最新バージョン（{version}）です。',
+  updateDownloaded:
+    '{version} をダウンロードしました。Flow を再起動するとインストールできます。',
+  updateManual: '{version} をダウンロードできます。',
+  updateError:
+    '更新を確認またはダウンロードできませんでした。再試行してください。',
+  updateUnavailable: 'このバージョンでは更新を確認できません。',
+  viewRelease: 'ダウンロードページを開く',
   email: 'メールアドレス',
   password: 'パスワード',
   passwordSignIn: 'ログイン',
@@ -150,6 +179,17 @@ const ja: typeof en = {
 const de: typeof en = {
   unavailable:
     'Die Cloud-Synchronisierung ist in dieser Version von Flow nicht eingerichtet.',
+  updateTitle: 'App-Updates',
+  checkUpdates: 'Nach Updates suchen',
+  checkingUpdates: 'Suche nach Updates…',
+  updateCurrent: 'Du verwendest die neueste Version ({version}).',
+  updateDownloaded:
+    'Version {version} ist bereit. Starte Flow neu, um sie zu installieren.',
+  updateManual: 'Version {version} steht zum Download bereit.',
+  updateError:
+    'Das Update konnte nicht geprüft oder heruntergeladen werden. Versuche es erneut.',
+  updateUnavailable: 'Updates sind in dieser Version nicht verfügbar.',
+  viewRelease: 'Downloadseite öffnen',
   email: 'E-Mail-Adresse',
   password: 'Passwort',
   passwordSignIn: 'Anmelden',

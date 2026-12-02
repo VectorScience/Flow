@@ -59,6 +59,7 @@ export const Settings: React.FC = () => {
           />
         </Item>
         <Synchronization />
+        <DesktopUpdates />
         {!account && (
           <Item title={t('cache')}>
             <Button
@@ -78,6 +79,71 @@ export const Settings: React.FC = () => {
         )}
       </div>
     </Page>
+  )
+}
+
+type UpdateResult =
+  | { status: 'current' | 'downloaded' | 'manual'; version: string }
+  | { status: 'error' | 'unavailable' }
+
+function DesktopUpdates() {
+  const messages = useCloudMessages()
+  const [result, setResult] = useState<UpdateResult | 'checking'>()
+  const updater =
+    typeof window === 'undefined'
+      ? undefined
+      : (
+          window as Window & {
+            flowUpdater?: { check: () => Promise<UpdateResult> }
+          }
+        ).flowUpdater
+  if (!updater) return null
+
+  const labels = {
+    current: messages.updateCurrent,
+    downloaded: messages.updateDownloaded,
+    manual: messages.updateManual,
+    error: messages.updateError,
+    unavailable: messages.updateUnavailable,
+  }
+  const notice =
+    result === 'checking'
+      ? messages.checkingUpdates
+      : result && 'version' in result
+      ? labels[result.status].replace('{version}', result.version)
+      : result && labels[result.status]
+
+  return (
+    <Item title={messages.updateTitle}>
+      <div className="space-y-2">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={result === 'checking'}
+          onClick={async () => {
+            setResult('checking')
+            try {
+              setResult(await updater.check())
+            } catch {
+              setResult({ status: 'error' })
+            }
+          }}
+        >
+          {messages.checkUpdates}
+        </Button>
+        <p role="status">{notice}</p>
+        {result && result !== 'checking' && result.status === 'manual' && (
+          <a
+            className="text-primary underline"
+            href="https://github.com/VectorScience/Flow/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {messages.viewRelease}
+          </a>
+        )}
+      </div>
+    </Item>
   )
 }
 

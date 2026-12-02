@@ -25,6 +25,7 @@
     "files": [
       "main.cjs",
       "desktop-updates.cjs",
+      "preload.cjs",
       "update-key.pem",
       "package.json"
     ],

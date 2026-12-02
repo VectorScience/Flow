@@ -6,7 +6,7 @@ Flow Reader 是一款多格式电子书阅读器。你可以把 EPUB 和 PDF 放
 
 安装包发布在 [GitHub Releases](https://github.com/VectorScience/Flow/releases)。Windows 支持 x64，macOS 同一个安装包支持 Apple 芯片和 Intel，Android 支持 Android 8.0 及以上版本。装好后可以离线导入和阅读。需要跨设备阅读时，可以在「设置 → 同步」用网页版同一个账号登录。
 
-Windows 正式版和经 Apple 公证的 macOS 正式版会自动下载更新，可选择重启或退出应用时安装。未经公证的 macOS 安装包需要手动下载更新，首次打开可能需要在「系统设置 → 隐私与安全性」中放行。Android 交给系统确认安装，首次更新时可能需要在系统设置里允许 Flow Reader 安装更新。
+Windows 正式版和经 Apple 公证的 macOS 正式版会自动下载更新，可选择重启或退出应用时安装。桌面版也可以在「设置 → 应用更新」主动检查。未经公证的 macOS 安装包需要手动下载更新，首次打开可能需要在「系统设置 → 隐私与安全性」中放行。Android 交给系统确认安装，首次更新时可能需要在系统设置里允许 Flow Reader 安装更新。
 
 ## 支持的格式
 

@@ -1,7 +1,7 @@
 const { app, dialog, net } = require('electron')
 const { autoUpdater } = require('electron-updater')
 const { verify } = require('node:crypto')
-const { existsSync, readFileSync } = require('node:fs')
+const { existsSync, readFileSync, rmSync } = require('node:fs')
 const path = require('node:path')
 const { isDeepStrictEqual } = require('node:util')
 const { load } = require('js-yaml')
@@ -14,11 +14,29 @@ async function fetchReleaseFile(url) {
   return response
 }
 
+function refreshWindowsBlockmap() {
+  if (process.platform !== 'win32') return
+  try {
+    const config = load(
+      readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8'),
+    )
+    const cache = config?.updaterCacheDirName
+    if (typeof cache !== 'string' || !/^[a-z0-9_-]+$/i.test(cache)) return
+    const localData =
+      process.env.LOCALAPPDATA ||
+      path.join(app.getPath('home'), 'AppData', 'Local')
+    // The installer and its cached block map can be left over from different updates.
+    // With no cached map, electron-updater requests the map for the installed version.
+    rmSync(path.join(localData, cache, 'current.blockmap'), { force: true })
+  } catch (error) {
+    console.warn('Could not refresh the Windows update index:', error)
+  }
+}
+
 function startUpdates() {
-  if (!app.isPackaged) return
+  if (!app.isPackaged) return async () => ({ status: 'unavailable' })
   const keyFile = path.join(__dirname, 'update-key.pem')
-  if (!existsSync(keyFile)) return
-  const publicKey = readFileSync(keyFile)
+  const publicKey = existsSync(keyFile) ? readFileSync(keyFile) : null
 
   autoUpdater.autoDownload = false
   autoUpdater.allowDowngrade = false
@@ -49,18 +67,26 @@ function startUpdates() {
       .catch(console.error)
   })
 
-  let checking = false
+  let inFlight
+  let downloaded
+
   async function check() {
-    if (checking) return
-    checking = true
     try {
       const release = await fetchReleaseFile(
         `https://api.github.com/repos/${repository}/releases/latest`,
       )
       const { tag_name: tag } = await release.json()
       if (!/^v[1-9]\d{0,3}\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(tag))
-        return
-      if (tag === `v${app.getVersion()}`) return
+        throw new Error('Invalid latest release version')
+      const version = tag.slice(1)
+      const current = app.getVersion().split('.').map(Number)
+      const latest = version.split('.').map(Number)
+      const difference = latest.findIndex(
+        (part, index) => part !== current[index],
+      )
+      if (difference === -1 || latest[difference] < current[difference])
+        return { status: 'current', version: app.getVersion() }
+      if (!publicKey) return { status: 'manual', version }
 
       const url = `https://github.com/${repository}/releases/download/${tag}/`
       const name =
@@ -84,19 +110,35 @@ function startUpdates() {
         useMultipleRangeRequest: false,
       })
       const result = await autoUpdater.checkForUpdates()
-      if (!result?.isUpdateAvailable) return
-      if (!isDeepStrictEqual(result.updateInfo, signedInfo))
+      if (
+        !result?.isUpdateAvailable ||
+        !isDeepStrictEqual(result.updateInfo, signedInfo)
+      )
         throw new Error('Update metadata changed')
+      refreshWindowsBlockmap()
       await autoUpdater.downloadUpdate()
+      downloaded = { status: 'downloaded', version }
+      return downloaded
     } catch (error) {
       console.error('Flow Reader update:', error)
-    } finally {
-      checking = false
+      return { status: 'error' }
     }
   }
 
-  setTimeout(check, 5000)
-  const laterChecks = setInterval(check, 6 * 60 * 60 * 1000)
+  function requestCheck() {
+    if (downloaded) return Promise.resolve(downloaded)
+    inFlight ??= check().finally(() => {
+      inFlight = undefined
+    })
+    return inFlight
+  }
+
+  let laterChecks
+  if (publicKey) {
+    setTimeout(requestCheck, 5000)
+    laterChecks = setInterval(requestCheck, 6 * 60 * 60 * 1000)
+  }
+  return requestCheck
 }
 
 module.exports = { startUpdates }

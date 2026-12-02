@@ -1,4 +1,11 @@
-const { app, BrowserWindow, net, protocol, shell } = require('electron')
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  net,
+  protocol,
+  shell,
+} = require('electron')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -70,6 +77,7 @@ function createWindow() {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.cjs'),
       // Finish rendering PDF covers if the window is obscured during import.
       backgroundThrottling: false,
     },
@@ -99,8 +107,20 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.whenReady().then(() => {
     protocol.handle(scheme, serveReader)
+    const checkForUpdates = startUpdates()
+    ipcMain.handle('flow:check-for-updates', (event) => {
+      const frame = event.senderFrame
+      if (
+        !frame ||
+        frame !== event.sender.mainFrame ||
+        !URL.canParse(frame.url) ||
+        !isReader(new URL(frame.url))
+      ) {
+        return { status: 'unavailable' }
+      }
+      return checkForUpdates()
+    })
     createWindow()
-    startUpdates()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
