@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
@@ -16,11 +16,45 @@ const readEnvironments = (files) => [
   ["process environment", process.env],
   ...files.map((path) => [path, readEnv(join(root, path))]),
 ];
+
+async function configureAppRegistration(projectRef, token) {
+  const url = `https://api.supabase.com/v1/projects/${projectRef}/config/auth`;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  async function config(method, body) {
+    const response = await fetch(url, { method, body, headers, signal: AbortSignal.timeout(20000) });
+    if (!response.ok) throw new Error(`Auth configuration ${method} failed (HTTP ${response.status})`);
+    if (method === "GET") return response.json();
+  }
+
+  const key = "mailer_templates_confirmation_content";
+  const current = await config("GET");
+  if (!current.external_email_enabled || current.disable_signup || current.mailer_autoconfirm)
+    throw new Error("App registration needs email signup and email confirmation enabled");
+  const existing = current[key] ?? "";
+  const appTemplate = readFileSync(join(root, "supabase/templates/app-registration.html"), "utf8").trim();
+  const prefix = `{{ if .Data.flow_app_registration }}\n${appTemplate}\n{{ else }}\n`;
+  const suffix = "\n{{ end }}";
+  if (existing.startsWith(prefix) && existing.endsWith(suffix)) {
+    console.log("App registration confirmation template already configured");
+    return;
+  }
+  if (existing.includes(".Data.flow_app_registration"))
+    throw new Error("An existing App registration template differs from this version. Review it before replacing it.");
+  const webTemplate = existing ||
+    '<h2>Confirm your signup</h2><p>Follow this link to confirm your account:</p><p><a href="{{ .ConfirmationURL }}">Confirm your email</a></p>';
+  const updated = prefix + webTemplate + suffix;
+  writeFileSync(join(root, `supabase/.local/app-registration-template-${Date.now()}.json`), JSON.stringify({ [key]: current[key] }, null, 2), { flag: "wx" });
+  await config("PATCH", JSON.stringify({ [key]: updated }));
+  if ((await config("GET"))[key] !== updated)
+    throw new Error("Confirmation template did not match after the update");
+  console.log("App signup now uses an email code. The previous web template is preserved.");
+}
+
 try {
   const [command = "check", ...extra] = process.argv.slice(2);
-  if (extra.length || !["check", "verify", "link", "push-preview", "push"].includes(command))
+  if (extra.length || !["check", "verify", "link", "push-preview", "push", "configure-app-registration"].includes(command))
     throw new Error(
-      "Usage: pnpm supabase:check | supabase:verify | supabase:link | supabase:push-preview | supabase:push (no override flags)",
+      "Usage: pnpm supabase:check | supabase:verify | supabase:link | supabase:push-preview | supabase:push | supabase:configure-app-registration (no override flags)",
     );
   const hostedRef = process.env.FLOW_SUPABASE_PROJECT_REF?.trim();
   let binding;
@@ -68,7 +102,9 @@ try {
     if (binding.remoteProjectName && project.name !== binding.remoteProjectName)
       throw new Error("Remote project name differs from binding.json");
     console.log("Remote target identity and management access verified");
-    if (command !== "verify") {
+    if (command === "configure-app-registration") {
+      await configureAppRegistration(binding.projectRef, token);
+    } else if (command !== "verify") {
       const linking = command === "link";
       if (!linking && (!existsSync(linkedPath) || readFileSync(linkedPath, "utf8").trim() !== binding.projectRef))
         throw new Error("Run pnpm supabase:link before deploying a migration");

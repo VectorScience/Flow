@@ -10,6 +10,7 @@
     "prepare": "husky install",
     "supabase:check": "node scripts/supabase-project.mjs check",
     "supabase:verify": "node scripts/supabase-project.mjs verify",
+    "supabase:configure-app-registration": "node scripts/supabase-project.mjs configure-app-registration",
     "supabase:link": "node scripts/supabase-project.mjs link",
     "supabase:push-preview": "node scripts/supabase-project.mjs push-preview",
     "supabase:push": "node scripts/supabase-project.mjs push",

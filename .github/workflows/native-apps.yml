@@ -71,7 +71,7 @@ jobs:
           - os: windows-2025
             platform: windows
             args: --win --x64
-          - os: macos-15
+          - os: macos-15-intel
             platform: macos
             args: --mac --universal
     runs-on: ${{ matrix.os }}
@@ -102,8 +102,11 @@ jobs:
           args=(${{ matrix.args }})
           if [[ "$RUNNER_OS" == macOS ]]; then
             args+=(-c.mac.identity=- -c.mac.entitlements=mac-adhoc.entitlements.plist -c.mac.entitlementsInherit=mac-adhoc.entitlements.plist)
+            # The PR build uses an ad-hoc signature without any signing secrets.
+            CSC_FOR_PULL_REQUEST=true npm run package -- "${args[@]}"
+          else
+            npm run package -- "${args[@]}"
           fi
-          npm run package -- "${args[@]}"
       - name: Build release installers
         if: github.event_name == 'push'
         env:
