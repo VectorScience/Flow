@@ -22,6 +22,7 @@ import {
   useColorScheme,
   useMobile,
   useSetAction,
+  useTrackMobile,
   useTranslation,
 } from '../hooks'
 import { reader, useReaderSnapshot } from '../models'
@@ -40,6 +41,7 @@ import { TypographyView } from './viewlets/TypographyView'
 
 export const Layout: React.FC = ({ children }) => {
   useColorScheme()
+  useTrackMobile()
 
   const [ready, setReady] = useState(false)
   const setAction = useSetAction()
